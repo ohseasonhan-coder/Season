@@ -32,6 +32,9 @@ jobs:
       - name: 빌드
         run: npm run build
 
+      - name: 영수증 OCR API 보호 테스트
+        run: node scripts/test-api-ocr.mjs
+
       - name: 서버 API 문법 검사
         run: |
           for f in api/*.js; do

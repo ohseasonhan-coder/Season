@@ -5170,6 +5170,10 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
               📷 영수증 OCR
               <input type="file" accept="image/*" capture="environment" style={{display:"none"}} onChange={async(e)=>{
                 const file=e.target.files?.[0]; e.target.value=""; if(!file)return;
+                // 영수증 OCR은 비용이 드는 기능이라 로그인 사용자만 사용 (서버에서 하루 한도 적용)
+                const {data:{session:ocrSession}={}}=supabase?await supabase.auth.getSession():{data:{}};
+                const ocrToken=ocrSession?.access_token;
+                if(!ocrToken){showToast("영수증 OCR은 로그인 후 사용할 수 있습니다.","warn");return;}
                 try{
                   showToast("영수증 분석 중...","info");
                   // 업로드 전 이미지 축소 (긴 변 1600px, JPEG) — 전송 용량·속도 개선
@@ -5185,7 +5189,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
                     img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("이미지를 읽을 수 없습니다"));};
                     img.src=url;
                   });
-                  const res=await fetch("/api/ocr",{method:"POST",headers:{"Content-Type":"application/json"},
+                  const res=await fetch("/api/ocr",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${ocrToken}`},
                     body:JSON.stringify({image:dataUrl.split(",")[1],mediaType:"image/jpeg",today:todayISO()})});
                   const j=await res.json().catch(()=>({}));
                   if(!res.ok||!j.ok) throw new Error(j.error||`서버 오류 ${res.status}`);
@@ -5193,7 +5197,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
                   if(p.amount>0){
                     setForm(f=>({...f,type:"지출",date:p.date,amount:String(p.amount),content:p.content||f.content,cat1:p.cat1,cat2:"",memo:p.memo||""}));
                     setShowForm(true);
-                    showToast(`인식 완료: ${p.content} ${fmt(p.amount)}원 — 소분류·계좌 확인 후 저장하세요`,"success");
+                    showToast(`인식 완료: ${p.content} ${fmt(p.amount)}원 — 소분류·계좌 확인 후 저장하세요${j.quota?` (오늘 ${j.quota.used}/${j.quota.limit}회 사용)`:""}`,"success");
                   } else {
                     showToast("금액을 인식하지 못했습니다. 직접 입력해주세요.","warn");
                   }
