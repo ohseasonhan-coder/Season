@@ -228,6 +228,7 @@ import {
   PAGE_TITLES,
   STYLES,
 } from "./modules/index.js";
+import { pull as pullCloud, push as pushCloud, makeBaseStore } from "./cloudSync.js";
 
 // 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
 // 앱을 연 채로 새 배포가 나가면 예전 탭 파일이 사라져 불러오기에 실패함
@@ -382,7 +383,6 @@ export default function App() {
   const [cloudReady,setCloudReady]=useState(false);
   const [showFab,setShowFab]=useState(false);
   const [showMobileMore,setShowMobileMore]=useState(false);
-  const skipCloudSaveRef=useRef(false);
 
   useEffect(()=>{ saveData(data); },[data]);
 
@@ -393,56 +393,73 @@ export default function App() {
     return()=>subscription.unsubscribe();
   },[]);
 
-  const [conflictData,setConflictData]=useState(null); // {remote, remoteUpdatedAt, localUpdatedAt}
+  // ── 클라우드 동기화 (거래 단위, src/cloudSync.js)
+  //   conflictData: {status:"choose"|"profile_conflict", options, commit, ...} — 선택 전에는 자동 저장 중지
+  const [conflictData,setConflictData]=useState(null);
+  const baseStore=useMemo(()=>makeBaseStore(typeof window!=="undefined"?window.localStorage:null),[]);
+  const dataRef=useRef(data); dataRef.current=data;
+  const pushingRef=useRef(false), pushAgainRef=useRef(false);
+  const conflictRef=useRef(null); conflictRef.current=conflictData;
 
   const loadCloudData=async()=>{
     if(!supabase||!session?.user)return;
+    setCloudReady(false);
     setSyncState("불러오는 중...");
-    const {data:row,error}=await supabase.from(CLOUD_TABLE).select("data,updated_at").eq("user_id",session.user.id).maybeSingle();
-    if(error){setSyncState("불러오기 실패");return;}
-    if(row?.data){
-      const remoteUpdatedAt=row.updated_at||"";
-      const localUpdatedAt=data.lastSavedAt||"";
-      // 로컬에 데이터가 있고, 로컬이 더 최신이면 충돌 확인
-      const localHasData=data.transactions.length>0||data.assets.length>0||data.portfolio.length>0;
-      const localIsNewer=localHasData&&localUpdatedAt&&remoteUpdatedAt&&localUpdatedAt>remoteUpdatedAt;
-      if(localIsNewer){
-        setConflictData({remote:migrateData(row.data),remoteUpdatedAt,localUpdatedAt});
-        setSyncState("충돌 감지");
-        setCloudReady(true);
-        return;
+    try{
+      const r=await pullCloud({supabase,userId:session.user.id,localData:dataRef.current,baseStore,migrate:migrateData});
+      if(r.status==="choose"||r.status==="profile_conflict"){
+        setConflictData(r);
+        setSyncState(r.status==="choose"?"선택 필요":"설정 충돌");
+        return;                                  // 선택할 때까지 자동 저장 안 함
       }
-      skipCloudSaveRef.current=true;
-      setData(migrateData(row.data));
-      setSyncState("불러오기 완료");
-    } else {
-      setSyncState("신규 계정");
+      if(r.status==="merged") setData(r.data);
+      const s=r.stats;
+      setSyncState(r.status==="new"?"새 계정 — 이 기기 데이터 업로드":
+        r.legacyMigration?"거래내역 새 저장 방식으로 이전 중":
+        s&&(s.fromServer||s.removedByServer)?`불러오기 완료 (다른 기기 변경 ${s.fromServer+s.removedByServer}건 반영)`:"불러오기 완료");
+      setCloudReady(true);
+      setTimeout(()=>saveCloudData(false),0);   // 병합 결과 중 이 기기에만 있던 변경을 바로 업로드
+    }catch(e){
+      setSyncState("불러오기 실패");
+      console.warn("[sync] pull 실패:",e);
     }
-    setCloudReady(true);
   };
 
-  const resolveConflict=(useRemote)=>{
+  const resolveConflict=(choice)=>{
     if(!conflictData)return;
-    if(useRemote){skipCloudSaveRef.current=true;setData(conflictData.remote);setSyncState("서버 데이터로 복원");}
-    else{setSyncState("로컬 데이터 유지");}
+    conflictData.commit();
+    setData(conflictData.options[choice]);
+    setSyncState(choice==="server"?"서버 데이터 사용":choice==="merged"?"이 기기 거래와 합침":"이 기기 설정 유지");
     setConflictData(null);
+    setCloudReady(true);
   };
 
   const saveCloudData=async(manual=true)=>{
     if(!supabase||!session?.user)return;
+    if(conflictRef.current){setSyncState("먼저 동기화 방법을 선택해주세요");return;}   // 선택 전 저장 금지('저장' 버튼 포함)
+    if(pushingRef.current){pushAgainRef.current=true;return;}   // 저장 중이면 끝난 뒤 한 번 더
+    pushingRef.current=true;
     setSyncState("저장 중...");
-    const {error}=await supabase.from(CLOUD_TABLE).upsert({user_id:session.user.id,data,updated_at:new Date().toISOString()},{onConflict:"user_id"});
-    if(error){setSyncState("저장 실패");return;}
-    setSyncState(manual?"수동 저장 완료":"자동 저장 완료");
-    setCloudReady(true);
+    try{
+      const r=await pushCloud({supabase,userId:session.user.id,data:dataRef.current,baseStore,manual});
+      if(r.needsPull){pushingRef.current=false;return loadCloudData();}
+      if(!r.ok){setSyncState("저장 실패");console.warn("[sync] push 실패:",r.message);}
+      else if(r.heldDeletes){setSyncState(r.message);}
+      else setSyncState(manual?"수동 저장 완료":(r.upserted||r.deleted||r.profileSaved)?"자동 저장 완료":"동기화됨");
+    }catch(e){
+      setSyncState("저장 실패");
+      console.warn("[sync] push 오류:",e);
+    }finally{
+      pushingRef.current=false;
+      if(pushAgainRef.current){pushAgainRef.current=false;setTimeout(()=>saveCloudData(false),0);}
+    }
   };
-  useEffect(()=>{if(session?.user)loadCloudData();},[session?.user?.id]);
+  useEffect(()=>{if(session?.user)loadCloudData();else{setCloudReady(false);setConflictData(null);}},[session?.user?.id]);
   useEffect(()=>{
-    if(!supabase||!session?.user||!cloudReady)return;
-    if(skipCloudSaveRef.current){skipCloudSaveRef.current=false;return;}
+    if(!supabase||!session?.user||!cloudReady||conflictData)return;
     const t=setTimeout(()=>saveCloudData(false),900);
     return()=>clearTimeout(t);
-  },[data,session?.user?.id,cloudReady]);
+  },[data,session?.user?.id,cloudReady,conflictData]);
 
   const update=(fn)=>setData(prev=>migrateData(fn(prev)));
 
@@ -716,31 +733,48 @@ export default function App() {
       )}
 
       {/* ── 클라우드 동기화 충돌 다이얼로그 ── */}
-      {conflictData&&(
-        <div style={{position:"fixed",inset:0,zIndex:99990,background:"rgba(0,0,0,.65)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-          <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:28,maxWidth:440,width:"100%",boxShadow:"0 24px 80px rgba(0,0,0,.4)"}}>
-            <div style={{fontSize:22,fontWeight:800,marginBottom:8}}>⚠️ 데이터 충돌 감지</div>
-            <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6,marginBottom:20}}>
-              이 기기의 로컬 데이터와 서버 데이터가 다릅니다.<br/>어느 쪽을 사용할지 선택해주세요.
-            </p>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
-              <div style={{padding:"12px 14px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)"}}>
-                <div style={{fontSize:11,fontWeight:700,color:"var(--text3)",marginBottom:4}}>📱 이 기기 (로컬)</div>
-                <div style={{fontSize:12,color:"var(--text2)"}}>{conflictData.localUpdatedAt?.slice(0,16).replace("T"," ")||"시간 알 수 없음"}</div>
+      {conflictData&&(()=>{
+        const isChoose=conflictData.status==="choose";
+        const fmtT=(t)=>t?String(t).slice(0,16).replace("T"," "):"시간 알 수 없음";
+        const btn={padding:"12px",borderRadius:12,fontSize:13,fontWeight:700,cursor:"pointer"};
+        return(
+        <div role="dialog" aria-modal="true" aria-labelledby="sync-dialog-title" style={{position:"fixed",inset:0,zIndex:99990,background:"rgba(0,0,0,.65)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:28,maxWidth:460,width:"100%",boxShadow:"0 24px 80px rgba(0,0,0,.4)"}}>
+            {isChoose?(<>
+              <div id="sync-dialog-title" style={{fontSize:20,fontWeight:800,marginBottom:8}}>이 기기에 서버에 없는 거래가 있어요</div>
+              <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6,marginBottom:20}}>
+                이 계정으로 이 기기에서 처음 동기화합니다. 이 기기에만 있는 거래 <b>{conflictData.localOnlyCount}건</b>을 어떻게 할까요?<br/>
+                다른 계정으로 쓰던 기기라면 <b>서버 데이터만 사용</b>을 고르세요.
+              </p>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+                <button onClick={()=>resolveConflict("server")} style={{...btn,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)"}}>☁️ 서버 데이터만 사용</button>
+                <button onClick={()=>resolveConflict("merged")} style={{...btn,border:"none",background:"var(--accent)",color:"#fff"}}>➕ {conflictData.localOnlyCount}건 합치기</button>
               </div>
-              <div style={{padding:"12px 14px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)"}}>
-                <div style={{fontSize:11,fontWeight:700,color:"var(--text3)",marginBottom:4}}>☁️ 서버 (클라우드)</div>
-                <div style={{fontSize:12,color:"var(--text2)"}}>{conflictData.remoteUpdatedAt?.slice(0,16).replace("T"," ")||"시간 알 수 없음"}</div>
+              <p style={{fontSize:11,color:"var(--text3)",marginTop:12,textAlign:"center"}}>'서버 데이터만 사용'을 고르면 이 기기에만 있던 거래는 화면에서 사라집니다. 필요하면 먼저 데이터·백업 탭에서 내보내기 하세요.</p>
+            </>):(<>
+              <div id="sync-dialog-title" style={{fontSize:20,fontWeight:800,marginBottom:8}}>설정이 두 기기에서 다르게 바뀌었어요</div>
+              <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6,marginBottom:20}}>
+                계좌·자산·포트폴리오·설정 등을 이 기기와 다른 기기에서 각각 고쳤습니다. 어느 쪽을 쓸까요?<br/>
+                <b>거래내역은 양쪽 모두 자동으로 합쳐졌습니다.</b>
+              </p>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
+                <div style={{padding:"12px 14px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)"}}>
+                  <div style={{fontSize:11,fontWeight:700,color:"var(--text3)",marginBottom:4}}>📱 이 기기</div>
+                  <div style={{fontSize:12,color:"var(--text2)"}}>{fmtT(conflictData.localUpdatedAt)}</div>
+                </div>
+                <div style={{padding:"12px 14px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)"}}>
+                  <div style={{fontSize:11,fontWeight:700,color:"var(--text3)",marginBottom:4}}>☁️ 다른 기기(서버)</div>
+                  <div style={{fontSize:12,color:"var(--text2)"}}>{fmtT(conflictData.remoteUpdatedAt)}</div>
+                </div>
               </div>
-            </div>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-              <button onClick={()=>resolveConflict(false)} style={{padding:"12px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",fontSize:13,fontWeight:700,cursor:"pointer"}}>📱 로컬 유지</button>
-              <button onClick={()=>resolveConflict(true)} style={{padding:"12px",borderRadius:12,border:"none",background:"var(--accent)",color:"#fff",fontSize:13,fontWeight:700,cursor:"pointer"}}>☁️ 서버로 덮어쓰기</button>
-            </div>
-            <p style={{fontSize:11,color:"var(--text3)",marginTop:12,textAlign:"center"}}>선택 후 자동으로 동기화됩니다. 선택하지 않은 쪽은 JSON 백업으로 보관하세요.</p>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+                <button onClick={()=>resolveConflict("local")} style={{...btn,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)"}}>📱 이 기기 설정 유지</button>
+                <button onClick={()=>resolveConflict("server")} style={{...btn,border:"none",background:"var(--accent)",color:"#fff"}}>☁️ 서버 설정 사용</button>
+              </div>
+            </>)}
           </div>
-        </div>
-      )}
+        </div>);
+      })()}
 
       {/* ── 모바일 전용 헤더 ── */}
       <header className="mobile-header">

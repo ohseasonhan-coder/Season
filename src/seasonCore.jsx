@@ -159,7 +159,15 @@ function emptyData() {
 function migrateData(d) {
   const x = { ...emptyData(), ...d };
   x.categories = normalizeCategories(d.categories);
-  x.transactions = Array.isArray(d.transactions) ? d.transactions.map((t) => ({ ...t, cat2: normalizeSalaryLabel(t.cat2) })) : [];
+  // 거래 id 보장: 클라우드에 거래 1건 = 1행으로 저장하므로 id가 없거나 겹치면 새로 부여
+  // (이미 고유한 id는 그대로 유지 → 반복 실행해도 값이 바뀌지 않음)
+  const seenTxIds = new Set();
+  x.transactions = Array.isArray(d.transactions) ? d.transactions.filter(Boolean).map((t) => {
+    let id = t.id != null && String(t.id).trim() ? String(t.id).slice(0, 100) : "";
+    if (!id || seenTxIds.has(id)) id = uid();
+    seenTxIds.add(id);
+    return { ...t, id, cat2: normalizeSalaryLabel(t.cat2) };
+  }) : [];
   x.accounts = Array.isArray(d.accounts) && d.accounts.length ? d.accounts : DEFAULT_ACCOUNTS;
   x.assets = Array.isArray(d.assets) ? d.assets.map((r) => ({ includeInEmergency:false, category:r.kind==="부채"?"부채":"기타", ...r })) : DEFAULT_ASSETS;
   x.portfolio = Array.isArray(d.portfolio) ? d.portfolio.map((p) => ({ riskSigma:0.22, assetClass:"기타", ...p })) : DEFAULT_PORTFOLIO;

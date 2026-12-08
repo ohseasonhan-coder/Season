@@ -13,7 +13,8 @@
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "dist": "npm run build && electron-builder",
     "smoke": "node scripts/smoke-test.mjs",
-    "test:api": "node scripts/test-api-ocr.mjs"
+    "test:api": "node scripts/test-api-ocr.mjs",
+    "test:sync": "node scripts/test-cloud-sync.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

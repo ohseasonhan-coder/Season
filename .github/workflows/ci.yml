@@ -32,6 +32,9 @@ jobs:
       - name: 빌드
         run: npm run build
 
+      - name: 클라우드 동기화 시나리오 테스트
+        run: node scripts/test-cloud-sync.mjs
+
       - name: 영수증 OCR API 보호 테스트
         run: node scripts/test-api-ocr.mjs
 
