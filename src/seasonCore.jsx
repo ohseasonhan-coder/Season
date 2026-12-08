@@ -84,7 +84,6 @@ const DEFAULT_SETTINGS = {
   fxJpyKrw:0,
   fxEurKrw:0,
   fxCnyKrw:0,
-  reportEmail:"",
   marketDataLastUpdated:"",
   marketDataMode:"auto",
   autoUpdateMarketDataOnStart:false,
@@ -5170,49 +5169,37 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
             <label style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:8,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text2)",fontSize:12,fontWeight:600,cursor:"pointer"}} title="영수증 사진으로 자동 입력">
               📷 영수증 OCR
               <input type="file" accept="image/*" capture="environment" style={{display:"none"}} onChange={async(e)=>{
-                const file=e.target.files?.[0]; if(!file)return;
-                const reader=new FileReader();
-                reader.onload=async(ev)=>{
-                  const base64=ev.target.result.split(",")[1];
-                  try{
-                    showToast("영수증 분석 중...","info");
-                    const res=await fetch("https://api.anthropic.com/v1/messages",{
-                      method:"POST",
-                      headers:{"Content-Type":"application/json"},
-                      body:JSON.stringify({
-                        model:"claude-sonnet-4-20250514",
-                        max_tokens:400,
-                        messages:[{role:"user",content:[
-                          {type:"image",source:{type:"base64",media_type:file.type||"image/jpeg",data:base64}},
-                          {type:"text",text:`이 영수증 이미지에서 아래 정보를 추출해 JSON으로만 응답하세요(다른 텍스트 없이):
-{"date":"YYYY-MM-DD","amount":숫자,"content":"가게명또는내용","cat1":"식비|교통|생활|취미여행|기타지출 중 하나","memo":""}
-날짜가 없으면 오늘(${todayISO()})으로, 금액은 최종 결제금액으로.`}
-                        ]}]
-                      })
-                    });
-                    const j=await res.json();
-                    const txt=j?.content?.[0]?.text||"";
-                    const parsed=JSON.parse(txt.replace(/```json|```/g,"").trim());
-                    if(parsed.amount>0){
-                      setForm(f=>({...f,
-                        date:parsed.date||todayISO(),
-                        amount:String(parsed.amount),
-                        content:parsed.content||f.content,
-                        cat1:parsed.cat1||"기타지출",
-                        memo:parsed.memo||"",
-                        type:"지출",
-                      }));
-                      setShowForm(true);
-                      showToast(`영수증 파싱 완료: ${parsed.content} ${fmt(parsed.amount)}원`,"success");
-                    } else {
-                      showToast("금액을 인식하지 못했습니다. 직접 입력해주세요.","warn");
-                    }
-                  }catch(err){
-                    showToast("영수증 분석 실패: "+err.message,"error");
+                const file=e.target.files?.[0]; e.target.value=""; if(!file)return;
+                try{
+                  showToast("영수증 분석 중...","info");
+                  // 업로드 전 이미지 축소 (긴 변 1600px, JPEG) — 전송 용량·속도 개선
+                  const dataUrl=await new Promise((resolve,reject)=>{
+                    const img=new Image(); const url=URL.createObjectURL(file);
+                    img.onload=()=>{
+                      const scale=Math.min(1,1600/Math.max(img.width,img.height));
+                      const c=document.createElement("canvas");
+                      c.width=Math.round(img.width*scale); c.height=Math.round(img.height*scale);
+                      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+                      URL.revokeObjectURL(url); resolve(c.toDataURL("image/jpeg",0.85));
+                    };
+                    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("이미지를 읽을 수 없습니다"));};
+                    img.src=url;
+                  });
+                  const res=await fetch("/api/ocr",{method:"POST",headers:{"Content-Type":"application/json"},
+                    body:JSON.stringify({image:dataUrl.split(",")[1],mediaType:"image/jpeg",today:todayISO()})});
+                  const j=await res.json().catch(()=>({}));
+                  if(!res.ok||!j.ok) throw new Error(j.error||`서버 오류 ${res.status}`);
+                  const p=j.item;
+                  if(p.amount>0){
+                    setForm(f=>({...f,type:"지출",date:p.date,amount:String(p.amount),content:p.content||f.content,cat1:p.cat1,cat2:"",memo:p.memo||""}));
+                    setShowForm(true);
+                    showToast(`인식 완료: ${p.content} ${fmt(p.amount)}원 — 소분류·계좌 확인 후 저장하세요`,"success");
+                  } else {
+                    showToast("금액을 인식하지 못했습니다. 직접 입력해주세요.","warn");
                   }
-                };
-                reader.readAsDataURL(file);
-                e.target.value="";
+                }catch(err){
+                  showToast("영수증 분석 실패: "+err.message,"error");
+                }
               }}/>
             </label>
             <button onClick={()=>setShowForm(v=>!v)} style={{background:"none",border:"none",cursor:"pointer",color:"var(--text3)",fontSize:12,padding:"2px 6px"}}>{showForm?"▲ 접기":"▼ 펼치기"}</button>
@@ -8330,43 +8317,140 @@ function MonthlyReportTab({ data, monthlySeries, budgetAnalysis, financialAnalys
 
   const printReport=()=>window.print();
 
-  const [emailSending,setEmailSending]=useState(false);
-  const sendReportEmail=async()=>{
-    const email=data.settings?.reportEmail||"";
-    if(!email){
-      showToast("설정 탭 → 리포트 수신 이메일을 먼저 입력해주세요.","warn");
-      return;
-    }
-    setEmailSending(true);
-    try{
-      const body={
-        to:email,
-        month,
-        subject:`[Season CFO] ${month} 월간 재무 리포트`,
-        html:`
-<h2 style="color:#1a1a2e">📊 ${month} 월간 재무 리포트</h2>
-<table style="width:100%;border-collapse:collapse;margin:16px 0">
-  <tr style="background:#f5f5f5"><td style="padding:8px 12px;font-weight:700">수입</td><td style="padding:8px 12px;color:#2d6a4f;font-weight:700">${fmt(report.income)}원</td></tr>
-  <tr><td style="padding:8px 12px;font-weight:700">지출</td><td style="padding:8px 12px;color:#c62828;font-weight:700">${fmt(report.expense)}원</td></tr>
-  <tr style="background:#f5f5f5"><td style="padding:8px 12px;font-weight:700">순저축</td><td style="padding:8px 12px;font-weight:700">${fmt(report.net)}원</td></tr>
-  <tr><td style="padding:8px 12px;font-weight:700">저축률</td><td style="padding:8px 12px">${fmtPct(report.savingsRate)}</td></tr>
-</table>
-<h3>📝 이번 달 요약</h3>
-<p style="line-height:1.7;color:#333">${report.headline}</p>
-<p style="line-height:1.7;color:#333">${report.summaryText}</p>
-<h3>⚠️ 주요 이슈</h3>
-<ul>${report.issues.map(i=>`<li style="margin-bottom:6px"><strong>${i.title}</strong>: ${i.text}</li>`).join("")}</ul>
-<h3>✅ 다음 달 액션</h3>
-<ul>${report.nextSteps.map(s=>`<li style="margin-bottom:6px"><strong>${s.title}</strong>: ${s.text}</li>`).join("")}</ul>
-<p style="color:#999;font-size:12px;margin-top:24px">Season 개인 CFO 자산관리 앱에서 자동 발송된 리포트입니다.</p>
-`
-      };
-      const res=await fetch("/api/send-report",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-      if(res.ok){showToast(`${email}로 리포트를 발송했습니다.`,"success");}
-      else{const e=await res.json();showToast("발송 실패: "+e.error,"error");}
-    }catch(e){
-      showToast("발송 오류: "+e.message,"error");
-    }finally{setEmailSending(false);}
+  const downloadReport=()=>{
+    const toneColor={danger:"#c62828",warn:"#e65100",green:"#2d6a4f",info:"#1565c0",good:"#2d6a4f"};
+    const html=`<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${month} 월간 재무 리포트 — Season CFO</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:#f4f6fa;color:#1a1a2e;padding:32px 16px}
+  .wrap{max-width:720px;margin:0 auto}
+  .header{background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);color:#fff;border-radius:20px;padding:36px;margin-bottom:24px}
+  .header-badge{font-size:11px;font-weight:700;letter-spacing:.12em;color:#6c7dff;margin-bottom:8px}
+  .header h1{font-size:26px;font-weight:800;margin-bottom:6px}
+  .header p{font-size:13px;color:rgba(255,255,255,.6)}
+  .header-meta{display:flex;gap:24px;margin-top:20px}
+  .meta-item{text-align:center}
+  .meta-label{font-size:10px;color:rgba(255,255,255,.5);margin-bottom:4px}
+  .meta-value{font-size:20px;font-weight:800}
+  .meta-value.green{color:#4ade80}
+  .meta-value.red{color:#f87171}
+  .section{background:#fff;border-radius:16px;padding:24px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .section h2{font-size:15px;font-weight:700;margin-bottom:16px;display:flex;align-items:center;gap:8px}
+  table{width:100%;border-collapse:collapse}
+  td{padding:10px 12px;font-size:13px;border-bottom:1px solid #f0f0f0}
+  tr:last-child td{border-bottom:none}
+  .td-label{color:#666;width:40%}
+  .td-value{font-weight:600;text-align:right}
+  .td-value.green{color:#2d6a4f}
+  .td-value.red{color:#c62828}
+  .issue{display:flex;gap:10px;padding:10px 14px;border-radius:10px;margin-bottom:8px;font-size:13px}
+  .issue-title{font-weight:700;margin-bottom:2px}
+  .issue-text{color:#555}
+  .step{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #f0f0f0}
+  .step:last-child{border-bottom:none}
+  .step-num{width:24px;height:24px;border-radius:50%;background:#1a1a2e;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+  .step-title{font-size:13px;font-weight:700;margin-bottom:3px}
+  .step-text{font-size:12px;color:#666}
+  .summary{font-size:13px;line-height:1.8;color:#333;white-space:pre-wrap}
+  .bar-wrap{margin-bottom:10px}
+  .bar-label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px}
+  .bar-bg{height:8px;border-radius:4px;background:#f0f0f0;overflow:hidden}
+  .bar-fill{height:100%;border-radius:4px;background:#6c7dff}
+  .score-circle{width:80px;height:80px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;margin:0 auto 12px;font-weight:800}
+  .footer{text-align:center;font-size:11px;color:#aaa;margin-top:24px;padding-top:16px;border-top:1px solid #eee}
+  @media print{body{padding:0;background:#fff}.section{box-shadow:none;border:1px solid #eee}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="header">
+    <div class="header-badge">MONTHLY CFO REPORT</div>
+    <h1>📊 ${month} 월간 재무 리포트</h1>
+    <p>Season 개인 CFO 자산관리 · 자동 생성</p>
+    <div class="header-meta">
+      <div class="meta-item"><div class="meta-label">수입</div><div class="meta-value green">${fmt(report.income)}원</div></div>
+      <div class="meta-item"><div class="meta-label">지출</div><div class="meta-value red">${fmt(report.expense)}원</div></div>
+      <div class="meta-item"><div class="meta-label">순저축</div><div class="meta-value ${report.net>=0?"green":"red"}">${fmt(report.net)}원</div></div>
+      <div class="meta-item"><div class="meta-label">저축률</div><div class="meta-value ${report.savingsRate>=20?"green":"red"}">${fmtPct(report.savingsRate)}</div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>💬 이번 달 총평</h2>
+    <p class="summary">${report.headline}\n\n${report.summaryText}</p>
+  </div>
+
+  <div class="section">
+    <h2>📋 수입·지출 요약</h2>
+    <table>
+      <tr><td class="td-label">수입</td><td class="td-value green">${fmt(report.income)}원</td></tr>
+      <tr><td class="td-label">지출</td><td class="td-value red">${fmt(report.expense)}원</td></tr>
+      <tr><td class="td-label">순저축</td><td class="td-value ${report.net>=0?"green":"red"}">${fmt(report.net)}원</td></tr>
+      <tr><td class="td-label">저축률</td><td class="td-value">${fmtPct(report.savingsRate)}</td></tr>
+      <tr><td class="td-label">전월 대비 수입</td><td class="td-value ${report.incomeChange>=0?"green":"red"}">${report.incomeChange>=0?"+":""}${fmtPct(report.incomeChange)}</td></tr>
+      <tr><td class="td-label">전월 대비 지출</td><td class="td-value ${report.expenseChange<=0?"green":"red"}">${report.expenseChange>=0?"+":""}${fmtPct(report.expenseChange)}</td></tr>
+    </table>
+  </div>
+
+  ${report.topExpenses.length>0?`
+  <div class="section">
+    <h2>🏷️ 지출 TOP ${report.topExpenses.length}</h2>
+    ${report.topExpenses.map(e=>`
+    <div class="bar-wrap">
+      <div class="bar-label"><span>${e.cat}</span><span>${fmt(e.amount)}원 (${fmtPct(e.rate)})</span></div>
+      <div class="bar-bg"><div class="bar-fill" style="width:${Math.min(e.rate,100)}%"></div></div>
+    </div>`).join("")}
+  </div>`:``}
+
+  <div class="section">
+    <h2>⚠️ 주요 이슈</h2>
+    ${report.issues.map(i=>`
+    <div class="issue" style="background:${toneColor[i.tone]||"#666"}18;border-left:3px solid ${toneColor[i.tone]||"#666"}">
+      <div><div class="issue-title" style="color:${toneColor[i.tone]||"#333"}">${i.title}</div><div class="issue-text">${i.text}</div></div>
+    </div>`).join("")}
+  </div>
+
+  <div class="section">
+    <h2>✅ 다음 달 액션</h2>
+    ${report.nextSteps.map((s,i)=>`
+    <div class="step">
+      <div class="step-num">${i+1}</div>
+      <div><div class="step-title">${s.title}</div><div class="step-text">${s.text}</div></div>
+    </div>`).join("")}
+  </div>
+
+  <div class="section" style="text-align:center">
+    <h2 style="justify-content:center">🎯 이번 달 재무 점수</h2>
+    <div class="score-circle" style="background:${report.aiScore>=75?"#e8f5e9":report.aiScore>=55?"#fff8e1":"#ffebee"};color:${toneColor[report.aiTone]||"#333"}">
+      <div style="font-size:28px">${report.aiScore}</div>
+      <div style="font-size:10px">${report.aiGrade}</div>
+    </div>
+    <p style="font-size:13px;color:#555">${report.aiMessage||""}</p>
+  </div>
+
+  <div class="footer">
+    Season 개인 CFO 자산관리 · ${month} 리포트 · ${new Date().toLocaleDateString("ko-KR")} 생성
+  </div>
+
+</div>
+</body>
+</html>`;
+
+    const blob=new Blob([html],{type:"text/html;charset=utf-8"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url;
+    a.download=`Season_CFO_리포트_${month}.html`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(()=>{URL.revokeObjectURL(url);document.body.removeChild(a);},500);
+    showToast(`${month} 리포트를 다운로드했습니다. 브라우저에서 열거나 인쇄하세요.`,"success");
   };
 
   return (
@@ -8382,7 +8466,7 @@ function MonthlyReportTab({ data, monthlySeries, budgetAnalysis, financialAnalys
             {(months.length?months:[thisMonthISO()]).map(m=><option key={m} value={m}>{m}</option>)}
           </select>
           <button className="btn btn-sm btn-ghost" onClick={copyReport}>요약 복사</button>
-          <button className="btn btn-sm btn-ghost" onClick={sendReportEmail} disabled={emailSending}>{emailSending?"발송 중...":"📧 이메일 발송"}</button>
+          <button className="btn btn-sm btn-ghost" onClick={downloadReport}>⬇ HTML 다운로드</button>
           <button className="btn btn-sm btn-primary" onClick={printReport}>출력/PDF</button>
         </div>
       </div>
@@ -8998,11 +9082,6 @@ function SettingsTab({ data, update }) {
             자동 모드에서는 USD/KRW 환율만 자동 조회됩니다. JPY·EUR·CNY는 설정에서 수동 입력하거나 수동 모드로 전환하세요.
           </div>
         )}
-        <div style={{marginTop:16}}>
-          <Field label="📧 월간 리포트 수신 이메일">
-            <input type="email" value={s.reportEmail||""} onChange={e=>set("reportEmail",e.target.value)} placeholder="example@email.com"/>
-          </Field>
-        </div>
       </div>
       <InvestmentTargetSettings settings={s} set={set}/>
       <div className="g2">

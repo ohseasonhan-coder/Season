@@ -5,8 +5,9 @@
 export const config = { runtime: "edge" };
 
 export default async function handler(req) {
-  const url = SUPABASE_URL = process.env.VITE_SUPABASE_URL || "";
+  const url = process.env.VITE_SUPABASE_URL || "";
   const key = process.env.VITE_SUPABASE_ANON_KEY || "";
+  const anthropic = process.env.ANTHROPIC_API_KEY || "";
 
   const result = {
     ok: true,
@@ -18,6 +19,7 @@ export default async function handler(req) {
       VITE_SUPABASE_ANON_KEY: key
         ? `✅ 설정됨 (길이 ${key.length}자)`
         : "❌ 누락 — Vercel 환경변수 미설정",
+      ANTHROPIC_API_KEY: anthropic ? "✅ 설정됨 (영수증 OCR 사용 가능)" : "⚪ 미설정 (영수증 OCR만 비활성)",
     },
     runtime: "Vercel Edge",
     node_env: process.env.NODE_ENV || "unknown",
