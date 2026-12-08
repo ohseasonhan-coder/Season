@@ -1,9 +1,11 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
+import { reportError } from "./errorReporter.js";
 
 // ── 전역 JS 오류를 화면에 표시 (배포 환경 디버깅용)
 window.addEventListener("error", (e) => {
+  reportError("error", e.error || { message: e.message }, `${e.filename}:${e.lineno}:${e.colno}`);
   const existing = document.getElementById("__global_error_overlay");
   if (existing) return;
   const div = document.createElement("div");
@@ -20,6 +22,7 @@ window.addEventListener("error", (e) => {
 });
 
 window.addEventListener("unhandledrejection", (e) => {
+  reportError("unhandledrejection", e.reason);
   const existing = document.getElementById("__global_error_overlay");
   if (existing) return;
   const div = document.createElement("div");
@@ -47,6 +50,7 @@ class RootErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error("Root render error:", error, info);
+    reportError("render", error, info?.componentStack);
     this.setState({ info });
   }
 

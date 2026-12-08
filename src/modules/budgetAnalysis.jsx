@@ -1,5 +1,4 @@
 // Auto-split facade: grouped exports from the stable legacy core.
 export {
-  BudgetTab,
-  AnalysisTab
+  BudgetTab
 } from "../seasonCore.jsx";

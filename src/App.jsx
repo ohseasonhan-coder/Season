@@ -1,5 +1,5 @@
 // FORCE_TOP_LOGIN_SCROLL_V4_MODULAR: App shell only; feature exports are grouped in src/modules
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   STORAGE_KEY,
   LEGACY_STORAGE_KEYS,
@@ -172,7 +172,6 @@ import {
   rememberQuote,
   PortfolioTab,
   BudgetTab,
-  AnalysisTab,
   calcTaxOptimization,
   taxDeadlineDate,
   buildTaxCalendar,
@@ -229,6 +228,23 @@ import {
   PAGE_TITLES,
   STYLES,
 } from "./modules/index.js";
+
+// 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
+// 앱을 연 채로 새 배포가 나가면 예전 탭 파일이 사라져 불러오기에 실패함
+// → 이때 한 번만 새로고침해 새 버전을 받음 (무한 새로고침 방지)
+const lazyWithReload = (load) => lazy(() =>
+  load().catch((err) => {
+    const KEY = "season-chunk-reload";
+    let already = false;
+    try { already = sessionStorage.getItem(KEY) === "1"; sessionStorage.setItem(KEY, "1"); } catch {}
+    if (!already) { window.location.reload(); return new Promise(() => {}); }
+    throw err;
+  }).then((mod) => { try { sessionStorage.removeItem("season-chunk-reload"); } catch {} return mod; })
+);
+const AnalysisTab = lazyWithReload(() => import("./tabs/AnalysisTab.jsx"));
+const TabLoading = () => (
+  <div style={{padding:"48px 0",textAlign:"center",color:"var(--text3)",fontSize:13}}>화면을 불러오는 중...</div>
+);
 
 // ─── FAB 힌트 말풍선 (첫 방문 1회만) ────────────────────────────────────────
 function FabTooltipHint() {
@@ -868,7 +884,7 @@ export default function App() {
             {tab==="planning"&&<PlanningTab data={data} update={update} eventAnalysis={eventAnalysis} dashboard={dashboard}/>}
             {tab==="professional"&&<ProfessionalTab data={data} dashboard={dashboard} dashboardDetail={dashboardDetail} monthlySeries={monthlySeries}/>}
             {tab==="risk"&&<Step2MddRiskPanel data={data} financialAnalysis={financialAnalysis}/>}
-            {tab==="analysis"&&<AnalysisTab data={data} monthlySeries={monthlySeries} budgetAnalysis={budgetAnalysis} financialAnalysis={financialAnalysis} dashboardDetail={dashboardDetail}/>}
+            {tab==="analysis"&&<Suspense fallback={<TabLoading/>}><AnalysisTab data={data} monthlySeries={monthlySeries} budgetAnalysis={budgetAnalysis} financialAnalysis={financialAnalysis} dashboardDetail={dashboardDetail}/></Suspense>}
             {tab==="tax"&&<TaxTab data={data} update={update} taxAnalysis={taxAnalysis} futureSim={futureSim}/>}
             {tab==="simulation"&&<SimulationTab data={data} futureSim={futureSim}/>}
             {tab==="monthlyReport"&&<MonthlyReportTab data={data} monthlySeries={monthlySeries} budgetAnalysis={budgetAnalysis} financialAnalysis={financialAnalysis} dashboard={dashboard} dashboardDetail={dashboardDetail} taxAnalysis={taxAnalysis}/>}
