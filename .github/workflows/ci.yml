@@ -1,0 +1,61 @@
+# 배포 전 자동 점검
+# main에 push하거나 Pull Request를 올리면:
+#   1) 빌드  2) 빌드된 앱을 헤드리스 브라우저로 열어 모든 탭·다운로드·모바일 화면 점검
+# 실패하면 GitHub에 ❌ 표시와 오류 스크린샷이 남습니다.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 의존성 설치
+        run: npm install --no-audit --no-fund --ignore-scripts
+
+      - name: 빌드
+        run: npm run build
+
+      - name: 서버 API 문법 검사
+        run: |
+          for f in api/*.js; do
+            cp "$f" /tmp/check.mjs
+            node --check /tmp/check.mjs || { echo "문법 오류: $f"; exit 1; }
+          done
+
+      - name: 점검용 브라우저 설치
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+
+      - name: 앱 실행
+        run: |
+          npx vite preview --port 4173 &
+          npx wait-on http://localhost:4173 --timeout 60000
+
+      - name: 스모크 테스트 (모든 탭·다운로드·모바일)
+        run: node scripts/smoke-test.mjs
+
+      - name: 실패 시 스크린샷 보관
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshots
+          path: smoke-screenshots/
+          retention-days: 7
