@@ -32,6 +32,11 @@ jobs:
       - name: 빌드
         run: npm run build
 
+      - name: 고정거래 자동 생성 테스트 (UTC·한국 시간)
+        run: |
+          node scripts/test-fixed-auto.mjs
+          TZ=Asia/Seoul node scripts/test-fixed-auto.mjs
+
       - name: 클라우드 동기화 시나리오 테스트
         run: node scripts/test-cloud-sync.mjs
 

@@ -14,7 +14,8 @@
     "dist": "npm run build && electron-builder",
     "smoke": "node scripts/smoke-test.mjs",
     "test:api": "node scripts/test-api-ocr.mjs",
-    "test:sync": "node scripts/test-cloud-sync.mjs"
+    "test:sync": "node scripts/test-cloud-sync.mjs",
+    "test:fixed": "node scripts/test-fixed-auto.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { STYLES } from "./styles/appStyles.js";
+import { initialLastAutoMonth } from "./fixedAuto.js";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 const STORAGE_KEY = "asset-app-final-complete-v1";
@@ -28,8 +29,10 @@ const displayAccountName = (user) => {
 };
 
 // ─── Utils ───────────────────────────────────────────────────────────────────
-const todayISO = () => new Date().toISOString().slice(0,10);
-const thisMonthISO = () => new Date().toISOString().slice(0,7);
+// 기기 현지 날짜 (UTC 기준이면 한국 오전 9시 전에는 하루 전 날짜가 됨)
+const localISODate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+const todayISO = () => localISODate();
+const thisMonthISO = () => localISODate().slice(0,7);
 const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 const n = (v) => { const x = Number(String(v ?? "").replace(/,/g,"").trim()); return Number.isFinite(x) ? x : 0; };
 const fmt = (v) => new Intl.NumberFormat("ko-KR").format(Math.round(n(v)));
@@ -78,7 +81,8 @@ const DEFAULT_SETTINGS = {
   fxCnyKrw:0,
   marketDataLastUpdated:"",
   marketDataMode:"auto",
-  autoUpdateMarketDataOnStart:false,
+  autoUpdateMarketDataOnStart:true,
+  autoGenerateFixed:true,
   autoTaxUpdateEnabled:true,
   taxUpdateLastChecked:"",
   taxUpdateSummary:"",
@@ -206,7 +210,8 @@ function migrateData(d) {
   x.settings.fxAsOf = x.settings.fxAsOf || "";
   x.settings.marketDataLastUpdated = x.settings.marketDataLastUpdated || "";
   x.settings.marketDataMode = x.settings.marketDataMode || "auto";
-  x.settings.autoUpdateMarketDataOnStart = x.settings.autoUpdateMarketDataOnStart === true;
+  x.settings.autoUpdateMarketDataOnStart = x.settings.autoUpdateMarketDataOnStart !== false;
+  x.settings.autoGenerateFixed = x.settings.autoGenerateFixed !== false;
   x.settings.autoTaxUpdateEnabled = x.settings.autoTaxUpdateEnabled !== false;
   x.settings.taxUpdateLastChecked = x.settings.taxUpdateLastChecked || "";
   x.settings.taxUpdateSummary = x.settings.taxUpdateSummary || "";
@@ -5087,7 +5092,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
     if(!canSave) return showToast('필수값을 먼저 채워주세요.', 'warn');
     const day=clamp(Number(String(form.date||todayISO()).slice(8,10))||1,1,28);
     const name=templateName.trim()||form.content||`${form.type} 고정거래`;
-    update(d=>({...d,settings:{...d.settings,fixedTransactionRules:[...(Array.isArray(d.settings.fixedTransactionRules)?d.settings.fixedTransactionRules:[]),{id:uid(),name,day,type:form.type,cat1:form.cat1,cat2:form.cat2,amount:n(form.amount),inAccount:form.inAccount,outAccount:form.outAccount,content:form.content,memo:form.memo,active:true}]}}));
+    update(d=>({...d,settings:{...d.settings,fixedTransactionRules:[...(Array.isArray(d.settings.fixedTransactionRules)?d.settings.fixedTransactionRules:[]),{id:uid(),name,day,type:form.type,cat1:form.cat1,cat2:form.cat2,amount:n(form.amount),inAccount:form.inAccount,outAccount:form.outAccount,content:form.content,memo:form.memo,active:true,lastAutoMonth:initialLastAutoMonth(day)}]}}));
     setTemplateName("");
   };
   const deleteFixedRule=(id)=>update(d=>({...d,settings:{...d.settings,fixedTransactionRules:(Array.isArray(d.settings.fixedTransactionRules)?d.settings.fixedTransactionRules:[]).filter(r=>r.id!==id)}}));
@@ -5323,8 +5328,12 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
             <button className="btn btn-primary" onClick={generateFixedTransactions}>해당 월 생성</button>
             <span className="badge badge-muted">등록 {fixedRules.length}건</span>
           </div>
+          <label style={{display:"flex",alignItems:"center",gap:8,marginTop:12,fontSize:13,cursor:"pointer"}}>
+            <input type="checkbox" checked={data.settings?.autoGenerateFixed!==false} onChange={e=>update(d=>({...d,settings:{...d.settings,autoGenerateFixed:e.target.checked}}))}/>
+            <span><b>매월 자동 생성</b> <span style={{color:"var(--text3)"}}>— 지정일이 지나면 앱을 열 때 자동으로 추가 (놓친 달은 최근 3개월까지)</span></span>
+          </label>
           <div style={{marginTop:14}}>
-            {fixedRules.length?fixedRules.map(r=><div key={r.id} className="stat-row"><span>{String(r.day).padStart(2,"0")}일 · {r.name}</span><span className="row"><span className="stat-value">{fmt(r.amount)}원</span><button className="btn btn-sm btn-danger" onClick={()=>deleteFixedRule(r.id)}>삭제</button></span></div>):<div className="empty">월급, 보험료, 통신비처럼 반복되는 거래를 고정거래로 등록하세요.</div>}
+            {fixedRules.length?fixedRules.map(r=><div key={r.id} className="stat-row"><span>{String(r.day).padStart(2,"0")}일 · {r.name}{r.lastAutoMonth&&<span style={{fontSize:11,color:"var(--text3)",marginLeft:6}}>마지막 생성 {r.lastAutoMonth}</span>}</span><span className="row"><span className="stat-value">{fmt(r.amount)}원</span><button className="btn btn-sm btn-danger" onClick={()=>deleteFixedRule(r.id)}>삭제</button></span></div>):<div className="empty">월급, 보험료, 통신비처럼 반복되는 거래를 고정거래로 등록하세요.</div>}
           </div>
         </div>
       </div>
@@ -5901,6 +5910,54 @@ async function fetchQuoteWithFallback(row, previousRow=null){
   throw new Error("시세 조회 실패 (내부API·네이버·Yahoo 모두 실패)");
 }
 
+// ── 시세·환율 갱신 (포트폴리오 탭 버튼과 앱 시작 시 자동 갱신이 함께 사용) ─────
+async function fetchPortfolioQuotes(portfolio){
+  const list=Array.isArray(portfolio)?portfolio:[];
+  if(!list.length) return [];
+  const items=list.map(p=>({id:p.id,symbol:buildServerSymbolFromRow(p),name:p.name,code:p.code,ticker:p.ticker}));
+  try{
+    const j=await fetchJsonWithTimeout("/api/bulk-quotes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items})},9000);
+    if(!j.ok) throw new Error("bulk invalid");
+    return Array.isArray(j.results)?j.results:[];
+  }catch(error){
+    console.warn("전체 현재가 API 실패, 개별 fallback 실행:", error?.message||error);
+    return Promise.all(list.map(async p=>{ try{ const q=await fetchQuoteWithFallback(p,p); return {id:p.id,ok:true,currentPrice:q.currentPrice,asOf:q.quoteAsOf,symbol:q.symbol,currency:q.currency,stale:q.stale,source:q.source}; }catch{ return {id:p.id,ok:false}; } }));
+  }
+}
+function summarizeQuoteResults(portfolio, results){
+  let okCount=0, staleCount=0, failCount=0;
+  for(const p of (portfolio||[])){ const hit=(results||[]).find(x=>x.id===p.id); if(!hit||!hit.ok||n(hit.currentPrice)<=0){failCount++;continue;} okCount++; if(hit.stale) staleCount++; }
+  return {okCount,staleCount,failCount};
+}
+function applyQuoteResults(d, results){
+  return {...d,settings:{...d.settings,marketDataLastUpdated:new Date().toISOString()},portfolio:d.portfolio.map(p=>{
+    const hit=(results||[]).find(x=>x.id===p.id);
+    if(!hit||!hit.ok||n(hit.currentPrice)<=0) return p;
+    const next={...p,currentPrice:n(hit.currentPrice||p.currentPrice),quoteAsOf:hit.asOf||hit.quoteAsOf||p.quoteAsOf,symbol:hit.symbol||p.symbol,currency:hit.currency||p.currency};
+    rememberQuote(next,{currentPrice:next.currentPrice,quoteAsOf:next.quoteAsOf,symbol:next.symbol,market:next.market,currency:next.currency});
+    return next;
+  })};
+}
+async function fetchAllFx(settings={}){
+  const fx=await fetchFxUsdKrw(settings);
+  const [jpyRes,eurRes,cnyRes]=await Promise.allSettled([
+    fetch("/api/fx?base=JPY&quote=KRW").then(r=>r.json()),
+    fetch("/api/fx?base=EUR&quote=KRW").then(r=>r.json()),
+    fetch("/api/fx?base=CNY&quote=KRW").then(r=>r.json()),
+  ]);
+  const pick=r=>r.status==="fulfilled"&&r.value?.ok?n(r.value.rate):0;
+  return {fx,fxJpy:pick(jpyRes),fxEur:pick(eurRes),fxCny:pick(cnyRes)};
+}
+function applyFxResult(d, {fx,fxJpy,fxEur,fxCny}){
+  return {...d,settings:{...d.settings,
+    fxUsdKrw:fx.rate,fxAsOf:fx.asOf,
+    ...(fxJpy>0?{fxJpyKrw:fxJpy}:{}),
+    ...(fxEur>0?{fxEurKrw:fxEur}:{}),
+    ...(fxCny>0?{fxCnyKrw:fxCny}:{}),
+    marketDataLastUpdated:new Date().toISOString(),
+  }};
+}
+
 function PortfolioTab({ data, update, accountOptions, financialAnalysis }) {
   const showToast = useToast();
 
@@ -5962,19 +6019,9 @@ function PortfolioTab({ data, update, accountOptions, financialAnalysis }) {
   const bulkUpdate=async()=>{
     setBulkUp(true); setQErr("");
     try{
-      const items=data.portfolio.map(p=>({id:p.id,symbol:buildServerSymbolFromRow(p),name:p.name,code:p.code,ticker:p.ticker}));
-      let results=[];
-      try{ const j=await fetchJsonWithTimeout("/api/bulk-quotes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items})},9000); if(!j.ok) throw new Error("bulk invalid"); results=Array.isArray(j.results)?j.results:[]; }
-      catch(error){ console.warn("전체 현재가 API 실패, 개별 fallback 실행:", error?.message||error); results=await Promise.all(data.portfolio.map(async p=>{ try{ const q=await fetchQuoteWithFallback(p,p); return {id:p.id,ok:true,currentPrice:q.currentPrice,asOf:q.quoteAsOf,symbol:q.symbol,currency:q.currency,stale:q.stale}; }catch{ return {id:p.id,ok:false}; } })); }
-      let okCount=0, staleCount=0, failCount=0;
-      update(d=>({...d,settings:{...d.settings,marketDataLastUpdated:new Date().toISOString()},portfolio:d.portfolio.map(p=>{
-        const hit=(results||[]).find(x=>x.id===p.id);
-        if(!hit||!hit.ok||n(hit.currentPrice)<=0){ failCount++; return p; }
-        okCount++; if(hit.stale) staleCount++;
-        const next={...p,currentPrice:n(hit.currentPrice||p.currentPrice),quoteAsOf:hit.asOf||hit.quoteAsOf||p.quoteAsOf,symbol:hit.symbol||p.symbol,currency:hit.currency||p.currency};
-        rememberQuote(next,{currentPrice:next.currentPrice,quoteAsOf:next.quoteAsOf,symbol:next.symbol,market:next.market,currency:next.currency});
-        return next;
-      })}));
+      const results=await fetchPortfolioQuotes(data.portfolio);
+      const {okCount,staleCount,failCount}=summarizeQuoteResults(data.portfolio,results);
+      update(d=>applyQuoteResults(d,results));
       const srcMap={};
       results.filter(r=>r.ok).forEach(r=>{ const s=r.source||"unknown"; srcMap[s]=(srcMap[s]||0)+1; });
       const srcText=Object.entries(srcMap).map(([s,c])=>`${{"internal":"서버","yahoo":"Yahoo","naver-jina":"네이버","cache":"캐시"}[s]||s} ${c}개`).join(" · ");
@@ -5987,23 +6034,9 @@ function PortfolioTab({ data, update, accountOptions, financialAnalysis }) {
   const updateFx=async()=>{
     setFxBusy(true); setMarketMsg(""); setQErr("");
     try{
-      const fx=await fetchFxUsdKrw(data.settings||{});
-      // 다중 통화 병렬 조회
-      const [jpyRes,eurRes,cnyRes]=await Promise.allSettled([
-        fetch("/api/fx?base=JPY&quote=KRW").then(r=>r.json()),
-        fetch("/api/fx?base=EUR&quote=KRW").then(r=>r.json()),
-        fetch("/api/fx?base=CNY&quote=KRW").then(r=>r.json()),
-      ]);
-      const fxJpy=jpyRes.status==="fulfilled"&&jpyRes.value?.ok?jpyRes.value.rate:0;
-      const fxEur=eurRes.status==="fulfilled"&&eurRes.value?.ok?eurRes.value.rate:0;
-      const fxCny=cnyRes.status==="fulfilled"&&cnyRes.value?.ok?cnyRes.value.rate:0;
-      update(d=>({...d,settings:{...d.settings,
-        fxUsdKrw:fx.rate,fxAsOf:fx.asOf,
-        ...(fxJpy>0?{fxJpyKrw:fxJpy}:{}),
-        ...(fxEur>0?{fxEurKrw:fxEur}:{}),
-        ...(fxCny>0?{fxCnyKrw:fxCny}:{}),
-        marketDataLastUpdated:new Date().toISOString(),
-      }}));
+      const r=await fetchAllFx(data.settings||{});
+      const {fx,fxJpy,fxEur,fxCny}=r;
+      update(d=>applyFxResult(d,r));
       const extras=[fxJpy>0?`JPY ${fxJpy.toFixed(2)}`:null,fxEur>0?`EUR ${fmt(fxEur)}`:null,fxCny>0?`CNY ${fxCny.toFixed(1)}`:null].filter(Boolean).join(" / ");
       setMarketMsg(`${fx.stale?"환율 API 실패 · 기존/캐시 환율 유지":"환율 갱신 완료"}: 1 USD = ${fmt(fx.rate)} KRW${extras?" | "+extras:""}`);
       if(fx.stale) setQErr("환율 API가 실패하여 마지막 정상 환율을 사용했습니다. 환율 기준시각을 확인하세요.");
@@ -8855,6 +8888,10 @@ function SettingsTab({ data, update }) {
             <input value={s.marketDataLastUpdated?String(s.marketDataLastUpdated).replace("T"," ").slice(0,19):""} readOnly placeholder="자동 기록"/>
           </Field>
         </div>
+        <label style={{display:"flex",alignItems:"center",gap:8,marginTop:12,fontSize:13,cursor:"pointer"}}>
+          <input type="checkbox" checked={s.autoUpdateMarketDataOnStart!==false} onChange={e=>set("autoUpdateMarketDataOnStart",e.target.checked)}/>
+          <span><b>앱을 열 때 현재가·환율 자동 갱신</b> <span style={{color:"var(--text3)"}}>— 보유 수량이 있는 종목만, 마지막 갱신 후 6시간이 지났을 때</span></span>
+        </label>
 
         {(s.marketDataMode || "auto") === "manual" ? (
           <div className="form-grid-3" style={{marginTop:12}}>
@@ -10041,6 +10078,11 @@ const NAV = [
 const PAGE_TITLES = { dashboard:"대시보드", transactions:"거래내역", assets:"자산·부채", portfolio:"투자 포트폴리오", budget:"가계부", planning:"목표·계획", professional:"전문진단", risk:"리스크 분석", analysis:"재무분석", tax:"세금·절세", simulation:"미래 시뮬레이션", monthlyReport:"월간 리포트", decision:"의사결정 센터", goals:"목표 자금관리", cfo:"재무현황 요약", automation:"자동화 시스템", settings:"설정", accounts:"계좌관리", data:"데이터 관리" };
 
 export {
+  fetchPortfolioQuotes,
+  summarizeQuoteResults,
+  applyQuoteResults,
+  fetchAllFx,
+  applyFxResult,
   STORAGE_KEY,
   LEGACY_STORAGE_KEYS,
   STORAGE_BACKUP_PREFIX,

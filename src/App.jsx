@@ -229,6 +229,7 @@ import {
   STYLES,
 } from "./modules/index.js";
 import { pull as pullCloud, push as pushCloud, makeBaseStore } from "./cloudSync.js";
+import AutomationRunner from "./AutomationRunner.jsx";
 
 // 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
 // 앱을 연 채로 새 배포가 나가면 예전 탭 파일이 사라져 불러오기에 실패함
@@ -723,6 +724,8 @@ export default function App() {
 
   return (
     <ToastProvider>
+      {/* 앱을 열 때 자동 작업: 로그인 상태면 클라우드 불러오기가 끝난 뒤 실행 */}
+      <AutomationRunner data={data} update={update} ready={!authLoading && !showOnboarding && (!supabase || !session?.user || (cloudReady && !conflictData))}/>
     <div className="app scroll-safe-root" data-scroll-fix="MOBILE_SCROLL_FORCE_FIX_V5">
       <script dangerouslySetInnerHTML={{__html:`(function(){try{var t=localStorage.getItem('season-theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})()`}}/>
       <style>{STYLES}</style>
