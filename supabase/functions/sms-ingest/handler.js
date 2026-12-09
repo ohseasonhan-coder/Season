@@ -2,7 +2,7 @@
 // POST { "token": "sst_...", "text": "<문자 내용>" }  (토큰은 헤더 x-season-token 으로 보내도 됨)
 // 응답 { ok, added, message } — 단축어가 message를 알림으로 보여줌
 
-import { parseSmsText, setSmsClock } from "./lib/smsParser.js";
+import { parseSmsMessages, setSmsClock } from "./lib/smsParser.js";
 
 const DAILY_LIMIT = 300;
 const MAX_TEXT = 2000;
@@ -49,8 +49,8 @@ export function createHandler({ supabase, nowKst }) {
     const active = (Array.isArray(prof.data.accounts) ? prof.data.accounts : []).filter((a) => a && a.active && a.name);
     const namesIn = active.filter((a) => a.type !== "카드").map((a) => a.name);
     const namesOut = active.map((a) => a.name);
-    const parsed = parseSmsText(text, namesIn, namesOut);
-    if (!parsed.length) return json({ ok: true, added: 0, message: "결제·입금 내역을 찾지 못했습니다 (거래 추가 없음)" });
+    const parsed = parseSmsMessages(text, namesIn, namesOut);
+    if (!parsed.length) return json({ ok: true, added: 0, message: "결제·입금 문자가 아니라서 건너뛰었어요 (광고·인증번호 등)" });
 
     // 같은 문자가 두 번 와도 1건만: 문자 내용으로 id 고정
     const textHash = await sha256hex(text);
@@ -68,7 +68,8 @@ export function createHandler({ supabase, nowKst }) {
       if (error) return json({ ok: false, message: "거래 저장 실패" }, 500);
     }
     if (!fresh.length) return json({ ok: true, added: 0, message: "이미 추가된 문자입니다" });
-    const desc = fresh.map((r) => `${r.data.content || r.data.cat1} ${won(r.data.amount)} ${r.data.type}`).join(", ");
-    return json({ ok: true, added: fresh.length, message: `✅ ${desc} 추가` });
+    // 단축어 알림에 보일 문구: "💳 스타벅스강남점 45,000원 · 커피/간식 · 신한카드"
+    const line = (d) => `${d.type === "수입" ? "💰" : "💳"} ${d.content || d.cat1} ${won(d.amount)} · ${d.cat2 && d.cat2 !== "기타" ? d.cat2 : d.cat1} · ${d.type === "수입" ? d.inAccount : d.outAccount}${d.needsReview ? " (앱에서 확인 필요)" : ""}`;
+    return json({ ok: true, added: fresh.length, message: fresh.map((r) => line(r.data)).join("\n"), transactions: fresh.map((r) => ({ content: r.data.content, amount: r.data.amount, type: r.data.type, category: `${r.data.cat1}/${r.data.cat2}` })) });
   };
 }

@@ -398,6 +398,7 @@ export default function App() {
   // ── 클라우드 동기화 (거래 단위, src/cloudSync.js)
   //   conflictData: {status:"choose"|"profile_conflict", options, commit, ...} — 선택 전에는 자동 저장 중지
   const [conflictData,setConflictData]=useState(null);
+  const [syncNotice,setSyncNotice]=useState(null);   // 불러오기로 새로 들어온 문자 거래 안내 (AutomationRunner가 토스트로 표시)
   const baseStore=useMemo(()=>makeBaseStore(typeof window!=="undefined"?window.localStorage:null),[]);
   const dataRef=useRef(data); dataRef.current=data;
   const pushingRef=useRef(false), pushAgainRef=useRef(false);
@@ -414,7 +415,12 @@ export default function App() {
         setSyncState(r.status==="choose"?"선택 필요":"설정 충돌");
         return;                                  // 선택할 때까지 자동 저장 안 함
       }
-      if(r.status==="merged") setData(r.data);
+      if(r.status==="merged"){
+        const before=new Set((dataRef.current.transactions||[]).map(t=>String(t.id)));
+        const fromSms=(r.data.transactions||[]).filter(t=>t.smsImported&&!before.has(String(t.id)));
+        if(fromSms.length) setSyncNotice({at:Date.now(),items:fromSms});
+        setData(r.data);
+      }
       const s=r.stats;
       setSyncState(r.status==="new"?"새 계정 — 이 기기 데이터 업로드":
         r.legacyMigration?"거래내역 새 저장 방식으로 이전 중":
@@ -740,7 +746,7 @@ export default function App() {
   return (
     <ToastProvider>
       {/* 앱을 열 때 자동 작업: 로그인 상태면 클라우드 불러오기가 끝난 뒤 실행 */}
-      <AutomationRunner data={data} update={update} ready={!authLoading && !showOnboarding && (!supabase || !session?.user || (cloudReady && !conflictData))}/>
+      <AutomationRunner data={data} update={update} notice={syncNotice} ready={!authLoading && !showOnboarding && (!supabase || !session?.user || (cloudReady && !conflictData))}/>
     <div className="app scroll-safe-root" data-scroll-fix="MOBILE_SCROLL_FORCE_FIX_V5">
       <script dangerouslySetInnerHTML={{__html:`(function(){try{var t=localStorage.getItem('season-theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})()`}}/>
       <style>{STYLES}</style>

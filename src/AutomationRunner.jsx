@@ -17,7 +17,7 @@ const isForeign = (p) => String(p.currency || "KRW").toUpperCase() !== "KRW";
 const readAttempt = () => { try { return Number(localStorage.getItem(ATTEMPT_KEY)) || 0; } catch { return 0; } };
 const writeAttempt = () => { try { localStorage.setItem(ATTEMPT_KEY, String(Date.now())); } catch { /* 무시 */ } };
 
-export default function AutomationRunner({ data, update, ready }) {
+export default function AutomationRunner({ data, update, ready, notice }) {
   const showToast = useToast();
   const dataRef = useRef(data); dataRef.current = data;
   const marketBusy = useRef(false);
@@ -79,6 +79,15 @@ export default function AutomationRunner({ data, update, ready }) {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [ready]);
+
+  // 서버에서 불러온 문자 거래 안내
+  useEffect(() => {
+    if (!notice?.items?.length) return;
+    const items = notice.items;
+    const first = items[0];
+    const review = items.filter((t) => t.needsReview).length;
+    showToast?.(`📩 문자로 거래 ${items.length}건이 들어왔어요 (${first.content} ${Math.round(Number(first.amount) || 0).toLocaleString("ko-KR")}원${items.length > 1 ? " 외" : ""})${review ? ` · 확인 필요 ${review}건` : ""}`, "success", 5000);
+  }, [notice?.at]);
 
   return null;
 }

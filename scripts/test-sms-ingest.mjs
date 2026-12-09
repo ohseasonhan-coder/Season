@@ -27,7 +27,7 @@ const ok = (c, m) => { if (!c) throw new Error(m); };
 
 await t("카드 승인 문자 → 거래 추가, 단축어에 보여줄 메시지", async () => {
   const s = setup(); const r = await s.call({ token: TOKEN, text: CARD }); const j = await r.json();
-  ok(r.status === 200 && j.added === 1 && j.message.startsWith("✅") && j.message.includes("45,000원"), JSON.stringify(j));
+  ok(r.status === 200 && j.added === 1 && j.message === "💳 스타벅스강남점 45,000원 · 커피/간식 · 신한카드", JSON.stringify(j));
   const row = s.db.t("app_transactions")[0];
   ok(row.user_id === U1 && row.date === "2026-12-09" && row.data.amount === 45000 && row.data.source === "iphone-shortcut", JSON.stringify(row));
   ok(s.db.t("sms_ingest_tokens")[0].total_count === 1, "사용 기록");
@@ -39,9 +39,19 @@ await t("같은 문자가 두 번 와도 1건만", async () => {
 await t("토큰은 헤더로 보내도 됨", async () => {
   const s = setup(); const j = await (await s.call({ text: CARD }, { "x-season-token": TOKEN })).json(); ok(j.added === 1, JSON.stringify(j));
 });
-await t("결제 문자가 아니면 추가 안 함", async () => {
-  const s = setup(); const j = await (await s.call({ token: TOKEN, text: "[Web발신] 인증번호 [123456]" })).json();
-  ok(j.ok && j.added === 0 && s.db.t("app_transactions").length === 0, JSON.stringify(j));
+await t("결제 문자가 아니면(인증번호·광고) 추가 안 함", async () => {
+  const s = setup();
+  for (const text of ["[Web발신] 인증번호 [123456]", "[Web발신](광고) 신한카드 이벤트 최대 50,000원 캐시백 무료수신거부"]) {
+    const j = await (await s.call({ token: TOKEN, text })).json();
+    ok(j.ok && j.added === 0 && j.message.includes("건너뛰었어요"), JSON.stringify(j));
+  }
+  ok(s.db.t("app_transactions").length === 0, "추가됨");
+});
+await t("KB 여러 줄 문자: 누적 금액을 거래로 만들지 않고 1건, 국민카드 계좌", async () => {
+  const s = setup({ profile: { accounts: [{ name: "급여통장", type: "통장", active: true }, { name: "신한카드", type: "카드", active: true }, { name: "국민카드", type: "카드", active: true }] } });
+  const j = await (await s.call({ token: TOKEN, text: "[Web발신]\nKB국민카드1234승인\n홍*동님\n12,900원 일시불\n12/08 12:30\n배달의민족\n누적345,000원" })).json();
+  ok(j.added === 1 && j.message === "💳 배달의민족 12,900원 · 배달 · 국민카드", JSON.stringify(j));
+  ok(s.db.t("app_transactions")[0].data.smsImported === true, "문자 표시");
 });
 await t("잘못되거나 재발급 전 토큰은 거부", async () => {
   const s = setup();

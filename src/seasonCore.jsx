@@ -21,6 +21,8 @@ import {
   parseSmsText,
   guessCategory,
   guessSubcategory,
+  parseSmsMessages,
+  parsePaymentSms,
 } from "./smsParser.js";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -4501,7 +4503,7 @@ function ImportPanel({ data, update, accountNamesIn, accountNamesOut, onClose })
     const text = mode === "sms" ? smsText : csvText;
     if (!text.trim()) { showToast("텍스트를 먼저 붙여넣어 주세요.", "warn"); return; }
     const rows = mode === "sms"
-      ? parseSmsText(text, accountNamesIn, accountNamesOut)
+      ? parseSmsMessages(text, accountNamesIn, accountNamesOut)
       : parseCsvText(text, accountNamesIn, accountNamesOut);
     if (!rows.length) { showToast("인식된 거래가 없습니다. 형식을 확인하세요.", "warn"); return; }
     setParsed(rows);
@@ -4643,6 +4645,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
   const [filterCat1,setFilterCat1]=useState("");
   const [filterAmountMin,setFilterAmountMin]=useState("");
   const [filterAmountMax,setFilterAmountMax]=useState("");
+  const [filterSource,setFilterSource]=useState("");   // "" | "sms"(문자로 들어온 거래) | "review"(확인 필요)
   const [autoFillMonth,setAutoFillMonth]=useState(thisMonthISO());
   const [templateName,setTemplateName]=useState("");
 
@@ -4669,11 +4672,13 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
         if(filterCat1&&t.cat1!==filterCat1) return false;
         if(minA !== null && n(t.amount) < minA) return false;
         if(maxA !== null && n(t.amount) > maxA) return false;
+        if(filterSource==="sms"&&!t.smsImported) return false;
+        if(filterSource==="review"&&!t.needsReview) return false;
         if(q){const hay=[t.content,t.memo,t.cat1,t.cat2,t.inAccount,t.outAccount,String(t.amount)].join(" ").toLowerCase();if(!hay.includes(q)) return false;}
         return true;
       })
       .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  },[data.transactions,filterMonth,filterType,filterCat1,filterAmountMin,filterAmountMax,search]);
+  },[data.transactions,filterMonth,filterType,filterCat1,filterAmountMin,filterAmountMax,search,filterSource]);
 
   // 소계
   const subtotal=useMemo(()=>{
@@ -4862,8 +4867,8 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
     return {missing,accountMiss,duplicates,total:missing+accountMiss+duplicates};
   },[data.transactions]);
 
-  const activeFilterCount=[filterMonth!==thisMonthISO(),!!filterType,!!filterCat1,!!search.trim(),!!filterAmountMin,!!filterAmountMax].filter(Boolean).length;
-  const resetFilters=()=>{setSearch("");setFilterMonth(thisMonthISO());setFilterType("");setFilterCat1("");setFilterAmountMin("");setFilterAmountMax("");};
+  const activeFilterCount=[filterMonth!==thisMonthISO(),!!filterType,!!filterCat1,!!search.trim(),!!filterAmountMin,!!filterAmountMax,!!filterSource].filter(Boolean).length;
+  const resetFilters=()=>{setSearch("");setFilterMonth(thisMonthISO());setFilterType("");setFilterCat1("");setFilterAmountMin("");setFilterAmountMax("");setFilterSource("");};
 
   const saveTemplate=()=>{
     if(!canSave) return showToast('필수값을 먼저 채워주세요.', 'warn');
@@ -4912,7 +4917,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
     }
     const isNew = !form.id;
     update(d=>{
-      const row={...form,amount:n(form.amount),id:form.id||uid()};
+      const row={...form,amount:n(form.amount),id:form.id||uid(),...(form.needsReview?{needsReview:false}:{})};   // 사용자가 확인·저장하면 '확인 필요' 해제
       const list=form.id?d.transactions.map(t=>t.id===form.id?row:t):[...d.transactions,row];
       if(isNew){
         const newCount=list.length;
@@ -5149,6 +5154,22 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
           </div>
         </div>
 
+        {(()=>{
+          const month=filterMonth||thisMonthISO();
+          const smsTx=data.transactions.filter(t=>t.smsImported&&String(t.date||"").startsWith(month));
+          const review=data.transactions.filter(t=>t.needsReview);
+          if(!smsTx.length&&!review.length) return null;
+          const chip=(on)=>({display:"inline-flex",alignItems:"center",gap:4,padding:"5px 12px",borderRadius:99,fontSize:12,fontWeight:600,cursor:"pointer",border:`1px solid ${on?"var(--accent)":"var(--border)"}`,background:on?"var(--accent-bg)":"var(--surface2)",color:on?"var(--accent)":"var(--text2)"});
+          return (
+            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:10,padding:"10px 12px",borderRadius:12,background:"var(--surface2)",border:"1px solid var(--border)"}}>
+              <span style={{fontSize:13}}>📩 <b>문자로 들어온 거래</b> {month.slice(5)}월 {smsTx.length}건 · {fmt(smsTx.filter(t=>t.type==="지출").reduce((a,t)=>a+n(t.amount),0))}원</span>
+              <span style={{flex:1}}/>
+              <button style={chip(filterSource==="sms")} onClick={()=>setFilterSource(v=>v==="sms"?"":"sms")}>문자 거래만 보기</button>
+              {review.length>0&&<button style={{...chip(filterSource==="review"),...(filterSource==="review"?{}:{borderColor:"var(--amber)",color:"var(--amber)"})}} onClick={()=>setFilterSource(v=>v==="review"?"":"review")}>⚠ 확인 필요 {review.length}건</button>}
+            </div>
+          );
+        })()}
+
         {/* 검색 + 월 */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
           <div style={{position:"relative"}}>
@@ -5209,7 +5230,9 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
                   <td className="td-right td-mono" style={{color:t.type==="수입"?"var(--green)":t.type==="지출"?"var(--red)":"inherit"}}>{fmt(t.amount)}</td>
                   <td>{t.inAccount}</td><td>{t.outAccount}</td>
                   <td style={{maxWidth:160,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                    {t.smsImported&&<span title="문자로 자동 입력된 거래" style={{marginRight:4}}>📩</span>}
                     <Hl text={t.content}/>
+                    {t.needsReview&&<span title="카테고리나 계좌를 확인하고 '수정'에서 저장하면 사라집니다" style={{marginLeft:6,fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:99,background:"rgba(240,180,41,.15)",color:"var(--amber)"}}>확인 필요</span>}
                     {t.memo&&<div style={{fontSize:11,color:"var(--text3)",marginTop:2}}><Hl text={t.memo}/></div>}
                   </td>
                   <td>
