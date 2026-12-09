@@ -1,5 +1,5 @@
 // ─── 문자 거래 분류 자동 학습 ────────────────────────────────────────────────
-// 문자로 들어온 거래의 분류·계좌를 사용자가 고치거나 '맞아요'로 확인하면 기억해 두고,
+// 문자·음성으로 들어온 거래의 분류·계좌를 사용자가 고치거나 '맞아요'로 확인하면 기억해 두고,
 // 다음에 같은 가게·같은 카드사 문자가 오면 그대로 적용 → '확인 필요'가 점점 줄어듦
 // 저장 위치: data.settings.smsLearning (계정에 동기화 → 아이폰 단축어로 받는 서버도 같은 규칙 사용)
 //   merchants: { <가게키>: { name, type, cat1, cat2, count, updatedAt } }
@@ -34,7 +34,7 @@ function needsReviewAfter(tx) {
 // 문자 거래를 확인·수정했을 때 배운 내용 반영. before: 고치기 전, after: 저장할 거래
 // 반환: 새 learning (바뀐 게 없으면 원래 객체)
 export function learnFromTransaction(learning, before, after, now = new Date().toISOString()) {
-  if (!before?.smsImported || !after) return learning;
+  if (!(before?.smsImported || before?.voiceEntry) || !after) return learning;
   const next = normalized(learning);
   let changed = false;
   const isCancel = CANCEL_SUFFIX.test(String(after.content || before.content || ""));
@@ -63,7 +63,7 @@ export function learnFromTransaction(learning, before, after, now = new Date().t
 
 // 새로 인식한 문자 거래에 배운 규칙 적용. accountNames: 현재 쓰는 계좌 이름(없어진 계좌는 적용 안 함)
 export function applyLearning(tx, learning, accountNames = []) {
-  if (!tx?.smsImported || !learning) return tx;
+  if (!(tx?.smsImported || tx?.voiceEntry) || !learning) return tx;
   const l = normalized(learning);
   let out = { ...tx };
   const isCancel = CANCEL_SUFFIX.test(String(tx.content || ""));
@@ -87,7 +87,7 @@ export function applyToPendingSameMerchant(transactions, edited, learning, accou
   if (!key) return { transactions, updated: 0 };
   let updated = 0;
   const list = transactions.map((t) => {
-    if (t.id === edited.id || !t.needsReview || !t.smsImported || merchantKey(t.content) !== key) return t;
+    if (t.id === edited.id || !t.needsReview || !(t.smsImported || t.voiceEntry) || merchantKey(t.content) !== key) return t;
     const next = applyLearning(t, learning, accountNames);
     if (next.cat1 !== t.cat1 || next.cat2 !== t.cat2 || next.needsReview !== t.needsReview || next.outAccount !== t.outAccount || next.inAccount !== t.inAccount) { updated++; return next; }
     return t;

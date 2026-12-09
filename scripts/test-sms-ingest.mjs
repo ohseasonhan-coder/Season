@@ -73,6 +73,21 @@ await t("원래 결제가 없는 취소 문자는 환급으로 추가하고 확�
   const d = s.db.t("app_transactions")[0].data;
   ok(j.added === 1 && d.type === "수입" && d.needsReview === true, JSON.stringify(d));
 });
+await t("말로 기록: 받아쓴 말을 거래로 추가하고 단축어에 확인 문구", async () => {
+  const s = setup({ profile: { accounts: [{ name: "현대카드", type: "카드", active: true }, { name: "현금", type: "현금", active: true }] } });
+  const j = await (await s.call({ token: TOKEN, action: "add", text: "점심 9천원 현대카드" })).json();
+  const row = s.db.t("app_transactions")[0];
+  ok(j.ok && j.added === 1 && row.data.amount === 9000 && row.data.outAccount === "현대카드" && row.data.voiceEntry === true && row.date === "2026-12-09", JSON.stringify(row));
+  ok(j.message === "🎙 점심 9,000원 · 외식 · 현대카드", j.message);
+  const y = await (await s.call({ token: TOKEN, action: "add", text: "어제 택시 만오천원" })).json();
+  ok(y.message === "🎙 택시 15,000원 · 택시 · 현금 · 12/8", y.message);
+  ok(s.db.t("app_transactions").length === 2, "같은 말도 따로 2건");
+});
+await t("말로 기록: 금액이 없으면 추가하지 않고 이유를 알려줌", async () => {
+  const s = setup();
+  const j = await (await s.call({ token: TOKEN, action: "add", text: "점심 먹었어" })).json();
+  ok(j.ok === false && j.message.includes("금액을 못 찾았어요") && s.db.t("app_transactions").length === 0, JSON.stringify(j));
+});
 await t("같은 문자가 두 번 와도 1건만", async () => {
   const s = setup(); await s.call({ token: TOKEN, text: CARD }); const j = await (await s.call({ token: TOKEN, text: CARD })).json();
   ok(s.db.t("app_transactions").length === 1 && j.added === 0 && j.message.includes("이미"), JSON.stringify(j));

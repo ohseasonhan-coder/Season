@@ -2,6 +2,7 @@
 //  1) 휴대폰 알림: 매일 21시 서버가 판단해 보내는 알림 (예산·월말 결산·큰 지출·고정거래)
 //  2) 결제 문자 자동 입력: 아이폰 단축어가 문자를 서버로 보내면 거래로 추가
 //  3) "이번 달 얼마 썼어?" 단축어: 같은 토큰으로 이번 달 지출·예산 요약을 받아 Siri가 읽어줌
+//  4) "지출 기록" 단축어: 받아쓴 말("점심 9천원 현대카드")을 거래로 추가
 
 import React, { useEffect, useState } from "react";
 import { supabase, SUPABASE_URL, useToast } from "./seasonCore.jsx";
@@ -240,6 +241,23 @@ function SmsShortcutCard({ session }) {
               <Step n={6}>맨 위 이름을 <b>이번 달 얼마 썼어</b>로 바꾸면 "Siri야, 이번 달 얼마 썼어"로 실행돼요. 공유 버튼 → <b>홈 화면에 추가</b>하거나 위젯으로 두어도 돼요.</Step>
               <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
                 토큰을 다시 발급하면 문자 자동 입력과 이 단축어 모두에 새 토큰을 넣어야 해요.
+              </div>
+            </div>
+          </details>
+
+          <details style={{ marginTop: 8 }}>
+            <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 700, marginBottom: 8 }}>🎙 "Siri야, 지출 기록" 단축어 만들기 (약 2분)</summary>
+            <div style={{ ...box, marginTop: 8 }}>
+              <div style={{ fontSize: 12, color: "var(--text2)", marginBottom: 8 }}>
+                현금처럼 문자가 안 오는 지출을 말로 남겨요. 예: "점심 9천원 현대카드", "어제 택시 만오천원", "용돈 5만원 받았어". 계좌를 말하지 않으면 '현금' 계좌로 들어가요.
+              </div>
+              <Step n={1}><b>단축어</b> 앱 → <b>단축어</b> 탭 → <b>+</b> → <b>동작 추가</b>에서 <b>텍스트 받아쓰기</b>를 추가하세요.</Step>
+              <Step n={2}><b>URL 콘텐츠 가져오기</b>를 추가하고, URL에 위의 <b>보낼 주소</b>, <b>방법: POST</b>, <b>요청 본문: JSON</b>으로 바꾸세요.</Step>
+              <Step n={3}>JSON에 필드 3개: <code>token</code> = 같은 토큰, <code>action</code> = <code>add</code>, <code>text</code> = 값 칸을 눌러 변수 <b>받아쓴 텍스트</b>를 선택.</Step>
+              <Step n={4}><b>사전 값 가져오기</b>(키 <code>message</code>) → <b>알림 보기</b> 또는 <b>텍스트 말하기</b>를 추가하면 "🎙 점심 9,000원 · 외식 · 현대카드"처럼 확인해 줘요.</Step>
+              <Step n={5}>이름을 <b>지출 기록</b>으로 바꾸면 "Siri야, 지출 기록"으로 실행돼요.</Step>
+              <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
+                분류를 모르는 지출은 '확인할 거래'에 올라가요. 한 번 고치면 다음부터 같은 말은 그 분류로 들어가요. 앱의 + 버튼 → '한 줄로 입력'에서도 같은 방식으로 쓸 수 있어요.
               </div>
             </div>
           </details>

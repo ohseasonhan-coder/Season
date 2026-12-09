@@ -19,6 +19,7 @@ import {
   useToast,
 } from "../seasonCore.jsx";
 import { frequentTransactions } from "../frequentTx.js";
+import { parseVoiceEntry } from "../voiceEntry.js";
 
 // ─── SVG Charts ───────────────────────────────────────────────────────────────
 function polarToCartesian(cx,cy,r,deg){ const rad=(deg-90)*Math.PI/180; return {x:cx+r*Math.cos(rad),y:cy+r*Math.sin(rad)}; }
@@ -2307,6 +2308,17 @@ function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose,
 
   const txTemplates = Array.isArray(data.settings?.transactionTemplates) ? data.settings.transactionTemplates : [];
   const frequent = useMemo(() => frequentTransactions(data.transactions || [], { exclude: txTemplates }), [data.transactions, txTemplates]);
+  // 한 줄 입력 → 일반거래 칸 채우기 (저장은 확인 후 사용자가)
+  const [oneLine, setOneLine] = useState("");
+  const showToast = useToast();
+  const applyOneLine = () => {
+    const r = parseVoiceEntry(oneLine, { accounts: data.accounts || [], learning: data.settings?.smsLearning, now: new Date() });
+    if (r.error) { showToast(r.error, "warn"); return; }
+    const t = r.tx;
+    setMode("normal");
+    setForm({ ...EMPTY, date: t.date, type: t.type, cat1: t.cat1, cat2: t.cat2, amount: String(t.amount), inAccount: t.inAccount, outAccount: t.outAccount, content: t.content, memo: "" });
+    setOneLine("");
+  };
   const cat1Opts = Object.keys(data.categories[form.type] || {});
   const cat2Opts = (data.categories[form.type] || {})[form.cat1] || [];
   const activeAccounts = (data.accounts || []).filter(a => a.active !== false).map(a => a.name).filter(Boolean);
@@ -2407,6 +2419,14 @@ function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose,
           <button className="qa-close" onClick={onClose}>✕</button>
         </div>
         <div className="qa-body">
+          <div className="qa-template-section">
+            <div className="qa-template-title">한 줄로 입력 · 예: 점심 9천원 현대카드, 어제 택시 만오천원</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input className="qa-input" aria-label="한 줄로 입력" placeholder="점심 9천원 현대카드" value={oneLine}
+                onChange={e => setOneLine(e.target.value)} onKeyDown={e => { if (e.key === "Enter") applyOneLine(); }} style={{ flex: 1 }} />
+              <button className="btn btn-sm btn-primary" onClick={applyOneLine}>채우기</button>
+            </div>
+          </div>
           {frequent.length > 0 && (
             <div className="qa-template-section">
               <div className="qa-template-title">자주 쓰는 거래 · 누르면 오늘 날짜로 채워져요</div>

@@ -330,6 +330,7 @@ export function extractMerchant(text) {
   // 보통 가게 이름은 금액·날짜 뒤에 오는 마지막 의미 있는 단어
   return tokens[tokens.length - 1].slice(0, 30);
 }
+export function categorizeMerchant(merchant, type) { return categorize(merchant, type); }
 function categorize(merchant, type) {
   if (type === "수입") {
     if (/급여|월급|상여|봉급/.test(merchant)) return ["근로소득", "월급"];
