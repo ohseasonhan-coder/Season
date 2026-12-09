@@ -1,5 +1,6 @@
 // TransactionsTab — seasonCore.jsx에서 분리 (탭 화면과 이 탭에서만 쓰는 도우미)
 import { guessCategory, parseSmsMessages } from "../smsParser.js";
+import { learnFromTransaction, applyToPendingSameMerchant } from "../merchantRules.js";
 import React, { useState, useMemo, useRef } from "react";
 import { initialLastAutoMonth } from "../fixedAuto.js";
 import {
@@ -94,7 +95,7 @@ function ImportPanel({ data, update, accountNamesIn, accountNamesOut, onClose })
     const text = mode === "sms" ? smsText : csvText;
     if (!text.trim()) { showToast("텍스트를 먼저 붙여넣어 주세요.", "warn"); return; }
     const rows = mode === "sms"
-      ? parseSmsMessages(text, accountNamesIn, accountNamesOut)
+      ? parseSmsMessages(text, accountNamesIn, accountNamesOut, { learning: data.settings?.smsLearning })
       : parseCsvText(text, accountNamesIn, accountNamesOut);
     if (!rows.length) { showToast("인식된 거래가 없습니다. 형식을 확인하세요.", "warn"); return; }
     setParsed(rows);
@@ -507,9 +508,26 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
       }
     }
     const isNew = !form.id;
+    // 화면에 보일 안내용으로 미리 계산 (실제 반영은 아래 update 안에서 같은 함수로)
+    let sameMerchantUpdated=0;
+    if(form.id){
+      const b=data.transactions.find(t=>t.id===form.id);
+      const lr=b?learnFromTransaction(data.settings?.smsLearning,b,{...form,amount:n(form.amount)}):null;
+      if(lr&&lr!==data.settings?.smsLearning) sameMerchantUpdated=applyToPendingSameMerchant(data.transactions,{...form},lr,(data.accounts||[]).filter(a=>a.active).map(a=>a.name)).updated;
+    }
     update(d=>{
-      const row={...form,amount:n(form.amount),id:form.id||uid(),...(form.needsReview?{needsReview:false}:{})};   // 사용자가 확인·저장하면 '확인 필요' 해제
-      const list=form.id?d.transactions.map(t=>t.id===form.id?row:t):[...d.transactions,row];
+      const row={...form,amount:n(form.amount),id:form.id||uid(),...(form.needsReview?{needsReview:false,accountGuessed:false}:{})};   // 사용자가 확인·저장하면 '확인 필요' 해제
+      delete row.__duplicateConfirmed;
+      let list=form.id?d.transactions.map(t=>t.id===form.id?row:t):[...d.transactions,row];
+      // 문자로 들어온 거래를 고치면 분류·계좌를 기억 → 같은 가게의 '확인 필요' 거래와 다음 문자에 적용
+      const before=form.id?d.transactions.find(t=>t.id===form.id):null;
+      const learning=before?learnFromTransaction(d.settings?.smsLearning,before,row):d.settings?.smsLearning;
+      let settings=d.settings;
+      if(learning!==d.settings?.smsLearning){
+        settings={...d.settings,smsLearning:learning};
+        const r=applyToPendingSameMerchant(list,row,learning,(d.accounts||[]).filter(a=>a.active).map(a=>a.name));
+        list=r.transactions;
+      }
       if(isNew){
         const newCount=list.length;
         const MILESTONES={1:"🎉 첫 거래가 기록됐어요! 앞으로도 꾸준히 입력해봐요",10:"✨ 거래 10건 달성! 재무 습관이 만들어지고 있어요",50:"🔥 거래 50건! 이제 패턴이 보이기 시작할 거예요",100:"💪 거래 100건 달성! 재무관리 완전 정착했네요",300:"🏆 거래 300건! 시즌 파이낸스 헤비유저 인증"};
@@ -519,8 +537,9 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
           localStorage.setItem(`season-tx-ms-${newCount}`,"1");
         }
       }
-      return {...d,transactions:list};
+      return {...d,settings,transactions:list};
     });
+    if(sameMerchantUpdated>0) setTimeout(()=>showToast(`같은 가게 거래 ${sameMerchantUpdated}건에도 같은 분류를 적용했어요`,"success"),100);
     setForm(EMPTY);
   };
   const remove=(id)=>update(d=>({...d,transactions:d.transactions.filter(t=>t.id!==id)}));

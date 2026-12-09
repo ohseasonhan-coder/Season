@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 
 const MAP = {
   "daily-digest": ["notifyRules.js", "fixedAuto.js", "webpush.js"],
-  "sms-ingest": ["smsParser.js"],
+  "sms-ingest": ["smsParser.js", "merchantRules.js"],
 };
 const check = process.argv.includes("--check");
 let bad = 0;

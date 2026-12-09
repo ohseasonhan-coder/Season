@@ -32,6 +32,14 @@ await t("카드 승인 문자 → 거래 추가, 단축어에 보여줄 메시�
   ok(row.user_id === U1 && row.date === "2026-12-09" && row.data.amount === 45000 && row.data.source === "iphone-shortcut", JSON.stringify(row));
   ok(s.db.t("sms_ingest_tokens")[0].total_count === 1, "사용 기록");
 });
+await t("앱에서 고친 분류·계좌 기억을 서버에서도 적용", async () => {
+  const learning = { merchants: { "해밀상회": { type: "지출", cat1: "식비", cat2: "식재료" } }, accounts: { "롯데:card": { out: "신한카드" } } };
+  const s = setup({ profile: { accounts: [{ name: "급여통장", type: "통장", active: true }, { name: "신한카드", type: "카드", active: true }], settings: { smsLearning: learning } } });
+  const j = await (await s.call({ token: TOKEN, text: "[Web발신]\n롯데카드(5678)승인 홍*동 23,000원(일시불)12/09 18:00 해밀상회" })).json();
+  const d = s.db.t("app_transactions")[0].data;
+  ok(d.cat1 === "식비" && d.cat2 === "식재료" && d.outAccount === "신한카드" && d.needsReview === false, JSON.stringify(d));
+  ok(j.message === "💳 해밀상회 23,000원 · 식재료 · 신한카드", j.message);
+});
 await t("같은 문자가 두 번 와도 1건만", async () => {
   const s = setup(); await s.call({ token: TOKEN, text: CARD }); const j = await (await s.call({ token: TOKEN, text: CARD })).json();
   ok(s.db.t("app_transactions").length === 1 && j.added === 0 && j.message.includes("이미"), JSON.stringify(j));

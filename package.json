@@ -18,7 +18,7 @@
     "test:fixed": "node scripts/test-fixed-auto.mjs",
     "test:finance": "node scripts/test-finance.mjs",
     "sync:functions": "node scripts/sync-functions.mjs",
-    "test:server": "node scripts/sync-functions.mjs --check && node scripts/test-notify-rules.mjs && node scripts/test-sms-parser.mjs && node scripts/test-sms-ingest.mjs && node scripts/test-webpush.mjs && node scripts/test-daily-digest.mjs"
+    "test:server": "node scripts/sync-functions.mjs --check && node scripts/test-notify-rules.mjs && node scripts/test-sms-parser.mjs && node scripts/test-merchant-rules.mjs && node scripts/test-sms-ingest.mjs && node scripts/test-webpush.mjs && node scripts/test-daily-digest.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

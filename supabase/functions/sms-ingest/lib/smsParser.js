@@ -4,6 +4,7 @@
 // 외부 의존성 없음. 아래 본문은 seasonCore.jsx에서 그대로 옮긴 것.
 
 // 오늘 날짜 기준 시각. 서버(UTC)에서는 한국 시간으로 맞추기 위해 setSmsClock으로 바꿔 씀
+import { applyLearning } from "./merchantRules.js";
 let smsClock = () => new Date();
 export function setSmsClock(fn) { smsClock = typeof fn === "function" ? fn : () => new Date(); }
 const localISODate = (d = smsClock()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,10);
@@ -395,13 +396,22 @@ export function parsePaymentSms(text, accountNamesIn = [], accountNamesOut = [])
     smsSource: inst || "문자",
     smsImported: true,
     needsReview: accountGuessed || cat1 === "기타지출",
+    accountGuessed,
+    smsChannel: isCardText ? "card" : "bank",
     smsRaw: raw.slice(0, 300),
   };
 }
 
 // 여러 문자를 한꺼번에 붙여넣은 경우: 문자 단위로 나눠 정밀 파서 적용,
 // 정밀 파서가 판단하지 못한 결제성 문자만 기존 파서로 보완. 사용자가 만든 문자 패턴 규칙이 있으면 그것이 우선
-export function parseSmsMessages(text, accountNamesIn = [], accountNamesOut = []) {
+// opts.learning: 사용자가 고친 분류·계좌 기억(data.settings.smsLearning) — 있으면 새 문자에 적용
+export function parseSmsMessages(text, accountNamesIn = [], accountNamesOut = [], opts = {}) {
+  const rows = parseSmsMessagesRaw(text, accountNamesIn, accountNamesOut);
+  if (!opts.learning) return rows;
+  const names = [...new Set([...accountNamesIn, ...accountNamesOut])];
+  return rows.map((r) => applyLearning(r, opts.learning, names));
+}
+function parseSmsMessagesRaw(text, accountNamesIn = [], accountNamesOut = []) {
   const rawText = String(text || "");
   const userRows = applyUserSmsPatternRules(rawText, accountNamesIn, accountNamesOut);
   if (userRows.length) return parseSmsText(rawText, accountNamesIn, accountNamesOut);

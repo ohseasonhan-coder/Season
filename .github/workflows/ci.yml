@@ -46,6 +46,7 @@ jobs:
           npm install --no-save --no-audit --no-fund http_ece@1
           node scripts/test-notify-rules.mjs
           node scripts/test-sms-parser.mjs
+          node scripts/test-merchant-rules.mjs
           node scripts/test-sms-ingest.mjs
           node scripts/test-webpush.mjs
           node scripts/test-daily-digest.mjs

@@ -49,7 +49,8 @@ export function createHandler({ supabase, nowKst }) {
     const active = (Array.isArray(prof.data.accounts) ? prof.data.accounts : []).filter((a) => a && a.active && a.name);
     const namesIn = active.filter((a) => a.type !== "카드").map((a) => a.name);
     const namesOut = active.map((a) => a.name);
-    const parsed = parseSmsMessages(text, namesIn, namesOut);
+    // 사용자가 앱에서 고친 분류·계좌 기억을 새 문자에도 적용
+    const parsed = parseSmsMessages(text, namesIn, namesOut, { learning: prof.data.settings?.smsLearning });
     if (!parsed.length) return json({ ok: true, added: 0, message: "결제·입금 문자가 아니라서 건너뛰었어요 (광고·인증번호 등)" });
 
     // 같은 문자가 두 번 와도 1건만: 문자 내용으로 id 고정
