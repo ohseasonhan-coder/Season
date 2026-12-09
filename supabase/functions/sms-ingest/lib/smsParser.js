@@ -338,7 +338,7 @@ function categorize(merchant, type) {
     return ["기타수입", "기타"];
   }
   for (const rule of loadUserSmsCategoryRules()) {      // 사용자가 만든 규칙 우선
-    try { if (new RegExp(rule.pattern, "i").test(merchant)) return [rule.cat1, rule.cat2 || guessSubcategory(rule.cat1, merchant)]; } catch {}
+    try { if (new RegExp(rule.pattern, "i").test(merchant)) return [rule.cat1, rule.cat2 || guessSubcategory(merchant, rule.cat1)]; } catch {}
   }
   for (const [re, c1, c2] of MERCHANT_CATEGORY) if (re.test(merchant)) return [c1, c2];
   return ["기타지출", "기타"];
