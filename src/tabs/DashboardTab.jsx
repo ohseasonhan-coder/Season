@@ -18,6 +18,7 @@ import {
   uid,
   useToast,
 } from "../seasonCore.jsx";
+import { frequentTransactions } from "../frequentTx.js";
 
 // ─── SVG Charts ───────────────────────────────────────────────────────────────
 function polarToCartesian(cx,cy,r,deg){ const rad=(deg-90)*Math.PI/180; return {x:cx+r*Math.cos(rad),y:cy+r*Math.sin(rad)}; }
@@ -2305,6 +2306,7 @@ function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose,
   const [showSuccess, setShowSuccess] = useState(false);
 
   const txTemplates = Array.isArray(data.settings?.transactionTemplates) ? data.settings.transactionTemplates : [];
+  const frequent = useMemo(() => frequentTransactions(data.transactions || [], { exclude: txTemplates }), [data.transactions, txTemplates]);
   const cat1Opts = Object.keys(data.categories[form.type] || {});
   const cat2Opts = (data.categories[form.type] || {})[form.cat1] || [];
   const activeAccounts = (data.accounts || []).filter(a => a.active !== false).map(a => a.name).filter(Boolean);
@@ -2405,6 +2407,14 @@ function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose,
           <button className="qa-close" onClick={onClose}>✕</button>
         </div>
         <div className="qa-body">
+          {frequent.length > 0 && (
+            <div className="qa-template-section">
+              <div className="qa-template-title">자주 쓰는 거래 · 누르면 오늘 날짜로 채워져요</div>
+              <div className="qa-template-list">
+                {frequent.map(f => <button key={f.key} className="qa-template-chip" title={`최근 90일 ${f.count}번`} onClick={() => applyTemplate(f)}>{f.name} · {fmt(f.amount)}원</button>)}
+              </div>
+            </div>
+          )}
           <div className="qa-mode-row">
             <button className={`qa-mode-btn ${mode === "split" ? "active" : ""}`} onClick={()=>setMode("split")}>🧩 분배입력</button>
             <button className={`qa-mode-btn ${mode === "normal" ? "active" : ""}`} onClick={()=>setMode("normal")}>✍️ 일반거래</button>

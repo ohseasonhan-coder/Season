@@ -1,7 +1,8 @@
 // TransactionsTab — seasonCore.jsx에서 분리 (탭 화면과 이 탭에서만 쓰는 도우미)
 import { guessCategory, parseSmsMessages } from "../smsParser.js";
 import { learnFromTransaction, applyToPendingSameMerchant } from "../merchantRules.js";
-import React, { useState, useMemo, useRef } from "react";
+import { bulkUpdate, bulkDelete } from "../bulkEdit.js";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import { initialLastAutoMonth } from "../fixedAuto.js";
 import {
   Field,
@@ -288,6 +289,37 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
   if (prevFilterKey.current !== filterKey) { prevFilterKey.current = filterKey; if (txPage !== 1) setTxPage(1); }
   const txTotalPages = Math.max(1, Math.ceil(filtered.length / TX_PAGE_SIZE));
   const pagedFiltered = filtered.slice((txPage - 1) * TX_PAGE_SIZE, txPage * TX_PAGE_SIZE);
+  // ── 여러 거래 한꺼번에 수정·삭제
+  const [selected,setSelected]=useState(()=>new Set());
+  const [bulk,setBulk]=useState({cat1:"",cat2:"",account:""});
+  const [bulkDeleteArmed,setBulkDeleteArmed]=useState(false);
+  useEffect(()=>{ // 필터를 바꿔 목록에서 사라진 거래는 선택 해제
+    const visible=new Set(filtered.map(t=>t.id));
+    setSelected(prev=>{const next=new Set([...prev].filter(id=>visible.has(id)));return next.size===prev.size?prev:next;});
+  },[filtered]);
+  const selectedRows=filtered.filter(t=>selected.has(t.id));
+  const selectedTypes=[...new Set(selectedRows.map(t=>t.type))];
+  const bulkType=selectedTypes.length===1?selectedTypes[0]:"";
+  const bulkCat1Opts=bulkType&&bulkType!=="자산이동"?Object.keys(data.categories[bulkType]||{}):[];
+  const bulkCat2Opts=bulkType?((data.categories[bulkType]||{})[bulk.cat1]||[]):[];
+  const pageAllSelected=pagedFiltered.length>0&&pagedFiltered.every(t=>selected.has(t.id));
+  const toggleOne=(id)=>setSelected(prev=>{const next=new Set(prev);next.has(id)?next.delete(id):next.add(id);return next;});
+  const togglePage=()=>setSelected(prev=>{const next=new Set(prev);pagedFiltered.forEach(t=>pageAllSelected?next.delete(t.id):next.add(t.id));return next;});
+  const clearBulk=()=>{setSelected(new Set());setBulk({cat1:"",cat2:"",account:""});setBulkDeleteArmed(false);};
+  const applyBulk=(patch,label)=>{
+    const ids=[...selected];
+    const preview=bulkUpdate(data,ids,patch);
+    update(d=>bulkUpdate(d,ids,patch).data);
+    showToast(`${preview.changed}건 ${label}${preview.skipped?` · 자산이동 ${preview.skipped}건은 계좌를 바꾸지 않았어요`:""}`,"success");
+    clearBulk();
+  };
+  const deleteBulk=()=>{
+    if(!bulkDeleteArmed){setBulkDeleteArmed(true);return;}
+    const ids=[...selected];
+    update(d=>bulkDelete(d,ids).data);
+    showToast(`${ids.length}건 삭제했어요`,"success");
+    clearBulk();
+  };
 
   const normalizedForm=useMemo(()=>({
     ...form,
@@ -828,12 +860,30 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
           </div>
         )}
 
+        {selected.size>0&&(
+          <div className="card bulk-bar" role="toolbar" aria-label="선택한 거래 일괄 작업" style={{position:"sticky",top:8,zIndex:5,padding:"10px 12px",marginBottom:10,display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",border:"1px solid var(--accent)"}}>
+            <strong style={{fontSize:13}}>{selected.size}건 선택</strong>
+            {bulkCat1Opts.length>0?(
+              <>
+                <select style={{width:"auto",minWidth:96}} aria-label="바꿀 대분류" value={bulk.cat1} onChange={e=>setBulk({...bulk,cat1:e.target.value,cat2:""})}><option value="">대분류</option>{bulkCat1Opts.map(c=><option key={c} value={c}>{c}</option>)}</select>
+                <select style={{width:"auto",minWidth:96}} aria-label="바꿀 소분류" value={bulk.cat2} onChange={e=>setBulk({...bulk,cat2:e.target.value})}><option value="">소분류</option>{bulkCat2Opts.map(c=><option key={c} value={c}>{c}</option>)}</select>
+                <button className="btn btn-sm btn-primary" disabled={!bulk.cat1} onClick={()=>applyBulk({cat1:bulk.cat1,cat2:bulk.cat2},"분류를 바꿨어요")}>분류 바꾸기</button>
+              </>
+            ):<span style={{fontSize:11,color:"var(--text3)"}}>{selectedTypes.length>1?"분류는 같은 구분(지출/수입)끼리만 바꿀 수 있어요":""}</span>}
+            <select style={{width:"auto",minWidth:96}} aria-label="바꿀 계좌" value={bulk.account} onChange={e=>setBulk({...bulk,account:e.target.value})}><option value="">계좌</option>{data.accounts.filter(a=>a.active).map(a=><option key={a.id||a.name} value={a.name}>{a.name}</option>)}</select>
+            <button className="btn btn-sm btn-primary" disabled={!bulk.account} onClick={()=>applyBulk({account:bulk.account},"계좌를 바꿨어요")}>계좌 바꾸기</button>
+            {selectedRows.some(t=>t.needsReview)&&<button className="btn btn-sm btn-ghost" onClick={()=>applyBulk({markReviewed:true},"확인 완료")}>확인 완료</button>}
+            <button className="btn btn-sm btn-danger" onClick={deleteBulk}>{bulkDeleteArmed?`한 번 더 누르면 ${selected.size}건 삭제`:"삭제"}</button>
+            <button className="btn btn-sm btn-ghost" onClick={clearBulk}>선택 해제</button>
+          </div>
+        )}
         <div className="table-wrap">
           <table>
-            <thead><tr><th>날짜</th><th>구분</th><th>대분류</th><th>소분류</th><th className="td-right">금액</th><th>입금계좌</th><th>출금계좌</th><th>내용</th><th>작업</th></tr></thead>
+            <thead><tr><th style={{width:28}}><input type="checkbox" style={{width:16,height:16,minWidth:16,padding:0,margin:0,border:"none",background:"none",boxShadow:"none",accentColor:"var(--accent)",cursor:"pointer"}} aria-label="이 페이지 모두 선택" checked={pageAllSelected} onChange={togglePage}/></th><th>날짜</th><th>구분</th><th>대분류</th><th>소분류</th><th className="td-right">금액</th><th>입금계좌</th><th>출금계좌</th><th>내용</th><th>작업</th></tr></thead>
             <tbody>
               {pagedFiltered.map(t=>(
-                <tr key={t.id}>
+                <tr key={t.id} style={selected.has(t.id)?{background:"var(--accent-bg)"}:undefined}>
+                  <td><input type="checkbox" style={{width:16,height:16,minWidth:16,padding:0,margin:0,border:"none",background:"none",boxShadow:"none",accentColor:"var(--accent)",cursor:"pointer"}} aria-label={`${t.date} ${t.content||""} 선택`} checked={selected.has(t.id)} onChange={()=>toggleOne(t.id)}/></td>
                   <td>{t.date}</td>
                   <td><span className={`badge ${t.type==="수입"?"badge-green":t.type==="지출"?"badge-red":"badge-muted"}`}>{t.type}</span></td>
                   <td className="td-name">{t.cat1}</td><td>{t.cat2}</td>
@@ -853,7 +903,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
                   </td>
                 </tr>
               ))}
-              {!filtered.length&&<tr><td colSpan={9}><div className="empty" style={{padding:"32px 16px"}}>
+              {!filtered.length&&<tr><td colSpan={10}><div className="empty" style={{padding:"32px 16px"}}>
                 {data.transactions.length===0 ? (
                   <div style={{textAlign:"center"}}>
                     <div style={{fontSize:32,marginBottom:10}}>📝</div>

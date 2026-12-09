@@ -188,12 +188,23 @@ export default function App() {
   },[]);
 
   // ── 다크/라이트 테마
+  // 다크 → 라이트 → 자동(휴대폰·PC 설정 따라감) 순서로 전환
   const [theme,setTheme]=useState(()=>localStorage.getItem("season-theme")||"dark");
+  const [systemDark,setSystemDark]=useState(()=>{try{return window.matchMedia("(prefers-color-scheme: dark)").matches;}catch{return true;}});
   useEffect(()=>{
-    document.documentElement.setAttribute("data-theme",theme);
+    let mq; try{mq=window.matchMedia("(prefers-color-scheme: dark)");}catch{return;}
+    const on=(e)=>setSystemDark(e.matches);
+    mq.addEventListener?.("change",on);
+    return ()=>mq.removeEventListener?.("change",on);
+  },[]);
+  const appliedTheme=theme==="auto"?(systemDark?"dark":"light"):theme;
+  useEffect(()=>{
+    document.documentElement.setAttribute("data-theme",appliedTheme);
     localStorage.setItem("season-theme",theme);
-  },[theme]);
-  const toggleTheme=()=>setTheme(t=>t==="dark"?"light":"dark");
+  },[theme,appliedTheme]);
+  const toggleTheme=()=>setTheme(t=>t==="dark"?"light":t==="light"?"auto":"dark");
+  const themeIcon=theme==="auto"?"🌓":theme==="dark"?"🌙":"☀️";
+  const themeLabel=theme==="auto"?"테마: 자동 (기기 설정) · 누르면 다크":theme==="dark"?"테마: 다크 · 누르면 라이트":"테마: 라이트 · 누르면 자동";
 
   const [session,setSession]=useState(null);
   const [authLoading,setAuthLoading]=useState(true);
@@ -471,7 +482,7 @@ export default function App() {
       {/* 앱을 열 때 자동 작업: 로그인 상태면 클라우드 불러오기가 끝난 뒤 실행 */}
       <AutomationRunner data={data} update={update} notice={syncNotice} ready={!authLoading && !showOnboarding && (!supabase || !session?.user || (cloudReady && !conflictData))}/>
     <div className="app scroll-safe-root" data-scroll-fix="MOBILE_SCROLL_FORCE_FIX_V5">
-      <script dangerouslySetInnerHTML={{__html:`(function(){try{var t=localStorage.getItem('season-theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})()`}}/>
+      <script dangerouslySetInnerHTML={{__html:`(function(){try{var t=localStorage.getItem('season-theme')||'dark';if(t==='auto'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})()`}}/>
       <style>{STYLES}</style>
 
       {/* ── 온보딩 위자드 (최초 방문 시만) ── */}
@@ -538,8 +549,8 @@ export default function App() {
           <button className={`mobile-header-sync ${!session?.user?"offline":""}`} onClick={()=>{const el=document.getElementById("__authbar_mobile_state");if(el)el.click();}}>
             ☁️ <span>{session?.user?"연결됨":"로그인"}</span>
           </button>
-          <button className="mobile-header-theme" onClick={toggleTheme} aria-label="테마 전환">
-            {theme==="dark"?"☀️":"🌙"}
+          <button className="mobile-header-theme" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+            {themeIcon}
           </button>
         </div>
       </header>
@@ -645,10 +656,10 @@ export default function App() {
               <button
                 className="theme-toggle"
                 onClick={toggleTheme}
-                title={theme==="dark"?"라이트 모드로 전환":"다크 모드로 전환"}
-                aria-label={theme==="dark"?"라이트 모드로 전환":"다크 모드로 전환"}
+                title={themeLabel}
+                aria-label={themeLabel}
               >
-                {theme==="dark"?"☀️":"🌙"}
+                {themeIcon}
               </button>
             </div>
           </div>

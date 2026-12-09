@@ -17,6 +17,7 @@
     "test:sync": "node scripts/test-cloud-sync.mjs",
     "test:fixed": "node scripts/test-fixed-auto.mjs",
     "test:finance": "node scripts/test-finance.mjs",
+    "test:convenience": "node scripts/test-convenience.mjs",
     "sync:functions": "node scripts/sync-functions.mjs",
     "test:server": "node scripts/sync-functions.mjs --check && node scripts/test-notify-rules.mjs && node scripts/test-sms-parser.mjs && node scripts/test-merchant-rules.mjs && node scripts/test-month-summary.mjs && node scripts/test-sms-ingest.mjs && node scripts/test-webpush.mjs && node scripts/test-daily-digest.mjs"
   },
