@@ -1,8 +1,10 @@
 // 아이폰 단축어 → 결제 문자 → 거래 자동 입력
 // POST { "token": "sst_...", "text": "<문자 내용>" }  (토큰은 헤더 x-season-token 으로 보내도 됨)
 // 응답 { ok, added, message } — 단축어가 message를 알림으로 보여줌
+// POST { "token": "sst_...", "action": "summary" } → 이번 달 지출·예산 요약 (Siri가 읽어줌)
 
 import { parseSmsMessages, setSmsClock } from "./lib/smsParser.js";
+import { buildMonthSummary } from "./lib/monthSummary.js";
 
 const DAILY_LIMIT = 300;
 const MAX_TEXT = 2000;
@@ -27,7 +29,9 @@ export function createHandler({ supabase, nowKst }) {
     const text = String(body.text ?? body.message ?? "").slice(0, MAX_TEXT);
 
     if (!/^sst_[0-9a-f]{48}$/.test(token)) return json({ ok: false, message: "연동 토큰이 올바르지 않습니다. 앱 설정에서 다시 발급하세요." }, 401);
-    if (!text.trim()) return json({ ok: false, message: "문자 내용이 비어 있습니다" }, 400);
+    const action = String(body.action || "ingest");
+    if (action !== "ingest" && action !== "summary") return json({ ok: false, message: "알 수 없는 요청입니다" }, 400);
+    if (action === "ingest" && !text.trim()) return json({ ok: false, message: "문자 내용이 비어 있습니다" }, 400);
 
     const { data: tok, error: tokErr } = await supabase.from("sms_ingest_tokens").select("user_id,day,day_count,total_count").eq("token_hash", await sha256hex(token)).maybeSingle();
     if (tokErr) return json({ ok: false, message: "서버 오류" }, 500);
@@ -41,6 +45,23 @@ export function createHandler({ supabase, nowKst }) {
     const { data: prof, error: profErr } = await supabase.from("asset_app_profiles").select("data").eq("user_id", tok.user_id).maybeSingle();
     if (profErr) return json({ ok: false, message: "서버 오류" }, 500);
     if (!prof?.data) return json({ ok: false, message: "앱에서 로그인해 한 번 동기화한 뒤 사용하세요" }, 409);
+    if (action === "summary") {
+      // 이번 달 거래만 읽어서 요약 (예전 저장 방식 계정은 프로필 안의 거래 사용)
+      let txs = Array.isArray(prof.data.transactions) && prof.data.transactions.length ? prof.data.transactions : null;
+      if (!txs) {
+        const [y, m] = today.slice(0, 7).split("-").map(Number);
+        const start = `${y}-${String(m).padStart(2, "0")}-01`;
+        const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+        txs = [];
+        for (let from = 0; ; from += 1000) {
+          const { data: rows, error } = await supabase.from("app_transactions").select("id,data").eq("user_id", tok.user_id).gte("date", start).lt("date", next).order("id").range(from, from + 999);
+          if (error) return json({ ok: false, message: "서버 오류" }, 500);
+          txs.push(...(rows || []).map((r) => ({ ...(r.data || {}), id: r.id })));
+          if (!rows || rows.length < 1000) break;
+        }
+      }
+      return json({ ok: true, ...buildMonthSummary({ ...prof.data, transactions: txs }, nowKst()) });
+    }
     if (Array.isArray(prof.data.transactions) && prof.data.transactions.length > 0) {
       return json({ ok: false, message: "앱을 한 번 열어 새 저장 방식으로 동기화한 뒤 사용하세요" }, 409);
     }

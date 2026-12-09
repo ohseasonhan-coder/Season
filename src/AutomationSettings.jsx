@@ -1,6 +1,7 @@
 // 설정 탭 — 앱을 닫아도 도는 자동화
 //  1) 휴대폰 알림: 매일 21시 서버가 판단해 보내는 알림 (예산·월말 결산·큰 지출·고정거래)
 //  2) 결제 문자 자동 입력: 아이폰 단축어가 문자를 서버로 보내면 거래로 추가
+//  3) "이번 달 얼마 썼어?" 단축어: 같은 토큰으로 이번 달 지출·예산 요약을 받아 Siri가 읽어줌
 
 import React, { useEffect, useState } from "react";
 import { supabase, SUPABASE_URL, useToast } from "./seasonCore.jsx";
@@ -193,7 +194,7 @@ function SmsShortcutCard({ session }) {
 
           {token && (
             <div style={{ ...box, marginBottom: 12, borderColor: "var(--accent)" }}>
-              <div style={{ fontWeight: 700, marginBottom: 6 }}>⚠️ 토큰은 지금 한 번만 보여드려요. 단축어에 넣은 뒤 이 화면을 닫으세요.</div>
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>⚠️ 토큰은 지금 한 번만 보여드려요. 단축어(문자 자동 입력·이번 달 요약)에 넣은 뒤 이 화면을 닫으세요.</div>
               <div style={{ fontSize: 12, color: "var(--text3)" }}>보낼 주소</div>
               <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
                 <code style={{ fontSize: 12, wordBreak: "break-all", flex: 1 }}>{endpoint}</code>
@@ -220,6 +221,24 @@ function SmsShortcutCard({ session }) {
               <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
                 결제·입금 내역이 없는 문자는 서버가 무시합니다. 같은 문자가 두 번 와도 거래는 1건만 추가돼요.
                 문자 원문은 거래의 확인용 메모로만 저장됩니다.
+              </div>
+            </div>
+          </details>
+
+          <details style={{ marginTop: 8 }}>
+            <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 700, marginBottom: 8 }}>🗣 "Siri야, 이번 달 얼마 썼어?" 단축어 만들기 (약 2분)</summary>
+            <div style={{ ...box, marginTop: 8 }}>
+              <div style={{ fontSize: 12, color: "var(--text2)", marginBottom: 8 }}>
+                앱을 열지 않고 이번 달 지출·오늘 지출·남은 예산을 듣거나 볼 수 있어요. 예: "12월 지출 123만원, 오늘 3만 2천원. 예산 300만원 중 41% 썼고 177만원 남았어요."
+              </div>
+              <Step n={1}><b>단축어</b> 앱 → <b>단축어</b> 탭 → 오른쪽 위 <b>+</b> → <b>동작 추가</b>에서 <b>URL 콘텐츠 가져오기</b>를 추가하세요.</Step>
+              <Step n={2}>URL에 위의 <b>보낼 주소</b>를 붙여넣고, 화살표(&gt;)를 눌러 <b>방법: POST</b>, <b>요청 본문: JSON</b>으로 바꾸세요.</Step>
+              <Step n={3}>JSON에 필드 2개를 추가하세요: <b>텍스트</b> <code>token</code> = 문자 자동 입력에 넣은 <b>같은 토큰</b>, <b>텍스트</b> <code>action</code> = <code>summary</code></Step>
+              <Step n={4}><b>사전 값 가져오기</b>를 추가하고 키에 <code>message</code>를 입력하세요.</Step>
+              <Step n={5}><b>텍스트 말하기</b>(소리로 듣기) 또는 <b>결과 보기</b>(화면으로 보기)를 추가하세요.</Step>
+              <Step n={6}>맨 위 이름을 <b>이번 달 얼마 썼어</b>로 바꾸면 "Siri야, 이번 달 얼마 썼어"로 실행돼요. 공유 버튼 → <b>홈 화면에 추가</b>하거나 위젯으로 두어도 돼요.</Step>
+              <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
+                토큰을 다시 발급하면 문자 자동 입력과 이 단축어 모두에 새 토큰을 넣어야 해요.
               </div>
             </div>
           </details>

@@ -47,6 +47,7 @@ jobs:
           node scripts/test-notify-rules.mjs
           node scripts/test-sms-parser.mjs
           node scripts/test-merchant-rules.mjs
+          node scripts/test-month-summary.mjs
           node scripts/test-sms-ingest.mjs
           node scripts/test-webpush.mjs
           node scripts/test-daily-digest.mjs
