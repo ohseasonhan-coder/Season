@@ -1,7 +1,9 @@
 // Auto-split facade: grouped exports from the stable legacy core.
 export {
+  calcCFOScoreFromMetrics
+} from "../seasonCore.jsx";
+export {
   normalizeReturnRate,
-  calcCFOScoreFromMetrics,
   buildCFOScoreSimulation,
   modelSafeScore,
   buildCFODecisionModel,
@@ -25,4 +27,4 @@ export {
   applyCFOActionToData,
   undoPortfolioBuy,
   rollbackCFOActionFromData
-} from "../seasonCore.jsx";
+} from "../tabs/DashboardTab.jsx";

@@ -12,6 +12,8 @@ export {
   applyUserSmsPatternRules,
   parseSmsText,
   guessCategory,
-  guessSubcategory,
-  parseCsvText
+  guessSubcategory
 } from "../seasonCore.jsx";
+export {
+  parseCsvText
+} from "../tabs/TransactionsTab.jsx";

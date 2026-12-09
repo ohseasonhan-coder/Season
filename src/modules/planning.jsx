@@ -1,7 +1,13 @@
 // Auto-split facade: grouped exports from the stable legacy core.
 export {
-  PlanningTab,
-  GoalFundingTab,
-  MonthlyReportTab,
+  PlanningTab
+} from "../tabs/PlanningTab.jsx";
+export {
+  GoalFundingTab
+} from "../tabs/GoalFundingTab.jsx";
+export {
   SimulationTab
-} from "../seasonCore.jsx";
+} from "../tabs/SimulationTab.jsx";
+export {
+  MonthlyReportTab
+} from "../tabs/MonthlyReportTab.jsx";

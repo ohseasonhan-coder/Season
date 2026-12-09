@@ -4,4 +4,4 @@ export {
   TaxActionCoach,
   TaxCalendarTimeline,
   TaxTab
-} from "../seasonCore.jsx";
+} from "../tabs/TaxTab.jsx";

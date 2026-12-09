@@ -18,9 +18,11 @@ export {
   SMS_CATEGORY_RULE_STORAGE_KEY,
   SMS_PATTERN_RULE_STORAGE_KEY,
   CHART_COLORS,
-  TAX_UPDATE_SOURCES,
   DEFAULT_STRESS,
   NAV,
   PAGE_TITLES,
   STYLES
 } from "../seasonCore.jsx";
+export {
+  TAX_UPDATE_SOURCES
+} from "../tabs/TaxTab.jsx";

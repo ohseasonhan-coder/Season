@@ -1,9 +1,11 @@
 // Auto-split facade: grouped exports from the stable legacy core.
 export {
   calcAuditBadge,
-  buildCalculationAudit,
+  buildCalculationAudit
+} from "../seasonCore.jsx";
+export {
   CalculationValidationCenter,
   buildSampleVerificationData,
   buildStep5VerificationRows,
   DataTab
-} from "../seasonCore.jsx";
+} from "../tabs/DataTab.jsx";

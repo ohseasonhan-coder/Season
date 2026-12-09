@@ -6,7 +6,9 @@ export {
   createStorageBackup,
   restoreLatestValidBackup,
   loadData,
-  saveData,
+  saveData
+} from "../seasonCore.jsx";
+export {
   estimateJSONSizeBytes,
   formatBytes,
   getStorageBackupList,
@@ -14,4 +16,4 @@ export {
   restoreStorageBackup,
   deleteStorageBackup,
   validateImportedAppData
-} from "../seasonCore.jsx";
+} from "../tabs/DataTab.jsx";

@@ -3,12 +3,24 @@ export {
   NaturalInsightCard,
   buildIntegratedCoach,
   AICoachPanel,
-  buildDashboardNLP,
-  DashboardAdvicePanel,
-  buildSimulationNLP,
-  buildBudgetNLP,
-  buildTaxNLP,
-  buildPortfolioNLP,
-  buildPlanningNLP,
   buildAnalysisNLP
 } from "../seasonCore.jsx";
+export {
+  buildPlanningNLP
+} from "../tabs/PlanningTab.jsx";
+export {
+  buildBudgetNLP
+} from "../tabs/BudgetTab.jsx";
+export {
+  buildTaxNLP
+} from "../tabs/TaxTab.jsx";
+export {
+  buildPortfolioNLP
+} from "../tabs/PortfolioTab.jsx";
+export {
+  buildSimulationNLP
+} from "../tabs/SimulationTab.jsx";
+export {
+  buildDashboardNLP,
+  DashboardAdvicePanel
+} from "../tabs/DashboardTab.jsx";

@@ -1,7 +1,9 @@
 // Auto-split facade: grouped exports from the stable legacy core.
 export {
+  AutoTriggerCard
+} from "../tabs/ProfessionalTab.jsx";
+export {
   RebalanceCard,
   DipBuyAlertCard,
-  AutoTriggerCard,
   PortfolioTab
-} from "../seasonCore.jsx";
+} from "../tabs/PortfolioTab.jsx";

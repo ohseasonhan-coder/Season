@@ -2,4 +2,4 @@
 export {
   InvestmentTargetSettings,
   SettingsTab
-} from "../seasonCore.jsx";
+} from "../tabs/SettingsTab.jsx";

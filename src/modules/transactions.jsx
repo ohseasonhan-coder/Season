@@ -2,6 +2,8 @@
 export {
   validateTransactionRows,
   buildSplitTransactions,
-  QuickAddModal,
+  QuickAddModal
+} from "../tabs/DashboardTab.jsx";
+export {
   TransactionsTab
-} from "../seasonCore.jsx";
+} from "../tabs/TransactionsTab.jsx";

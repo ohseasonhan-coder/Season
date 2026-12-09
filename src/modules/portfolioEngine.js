@@ -2,6 +2,8 @@
 export {
   getInvestmentTargets,
   getInvestmentTargetMap,
-  getWeightedExpectedReturn,
-  buildAutoTriggerPlan
+  getWeightedExpectedReturn
 } from "../seasonCore.jsx";
+export {
+  buildAutoTriggerPlan
+} from "../tabs/ProfessionalTab.jsx";

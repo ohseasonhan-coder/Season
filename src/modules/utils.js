@@ -6,8 +6,6 @@ export {
   n,
   fmt,
   fmtPct,
-  ratioToPercent,
-  percentToRatio,
   clamp,
   monthOf,
   normalizeSalaryLabel,
@@ -15,3 +13,7 @@ export {
   nearEqual,
   pct
 } from "../seasonCore.jsx";
+export {
+  ratioToPercent,
+  percentToRatio
+} from "../tabs/SettingsTab.jsx";

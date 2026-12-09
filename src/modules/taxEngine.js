@@ -1,6 +1,8 @@
 // Auto-split facade: grouped exports from the stable legacy core.
 export {
-  calcTaxOptimization,
+  calcTaxOptimization
+} from "../seasonCore.jsx";
+export {
   taxDeadlineDate,
   buildTaxCalendar,
   buildCalendarCells,
@@ -9,4 +11,4 @@ export {
   buildTaxActionRecommendations,
   extractTaxPolicySignals,
   buildTaxCfoCoach
-} from "../seasonCore.jsx";
+} from "../tabs/TaxTab.jsx";

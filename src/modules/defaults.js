@@ -7,7 +7,7 @@ export {
   DEFAULT_ACCOUNTS,
   DEFAULT_ASSETS,
   DEFAULT_PORTFOLIO,
-  STOCK_MASTER,
   emptyData,
   migrateData
 } from "../seasonCore.jsx";
+export { STOCK_MASTER } from "../stockMaster.js";

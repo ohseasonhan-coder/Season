@@ -1,6 +1,5 @@
 // Auto-split facade: grouped exports from the stable legacy core.
 export {
-  normalizeStockQuery,
   buildServerSymbolFromRow,
   normalizeCurrency,
   getFxUsdKrw,
@@ -14,3 +13,6 @@ export {
   getCachedQuote,
   rememberQuote
 } from "../seasonCore.jsx";
+export {
+  normalizeStockQuery
+} from "../tabs/PortfolioTab.jsx";
