@@ -37,6 +37,16 @@ jobs:
           node scripts/test-fixed-auto.mjs
           TZ=Asia/Seoul node scripts/test-fixed-auto.mjs
 
+      - name: 앱 밖 자동화 테스트 (알림·문자 수신·Web Push·매일 21시 작업)
+        run: |
+          node scripts/sync-functions.mjs --check
+          npm install --no-save --no-audit --no-fund http_ece@1
+          node scripts/test-notify-rules.mjs
+          node scripts/test-sms-parser.mjs
+          node scripts/test-sms-ingest.mjs
+          node scripts/test-webpush.mjs
+          node scripts/test-daily-digest.mjs
+
       - name: 클라우드 동기화 시나리오 테스트
         run: node scripts/test-cloud-sync.mjs
 

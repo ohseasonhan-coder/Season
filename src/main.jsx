@@ -131,8 +131,10 @@ if (!rootEl) {
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
     try {
+      // 캐시하던 예전 서비스워커만 해제. 휴대폰 알림 전용(push-sw.js, 캐시 없음)은 유지
       const registrations = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(registrations.map((reg) => reg.unregister()));
+      const isPushOnly = (reg) => [reg.active, reg.waiting, reg.installing].some((w) => w && w.scriptURL.endsWith("/push-sw.js"));
+      await Promise.all(registrations.filter((reg) => !isPushOnly(reg)).map((reg) => reg.unregister()));
       if ("caches" in window) {
         const keys = await caches.keys();
         await Promise.all(keys.filter((key) => key.startsWith("season-cfo")).map((key) => caches.delete(key)));

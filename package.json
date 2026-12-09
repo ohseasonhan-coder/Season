@@ -15,7 +15,9 @@
     "smoke": "node scripts/smoke-test.mjs",
     "test:api": "node scripts/test-api-ocr.mjs",
     "test:sync": "node scripts/test-cloud-sync.mjs",
-    "test:fixed": "node scripts/test-fixed-auto.mjs"
+    "test:fixed": "node scripts/test-fixed-auto.mjs",
+    "sync:functions": "node scripts/sync-functions.mjs",
+    "test:server": "node scripts/sync-functions.mjs --check && node scripts/test-notify-rules.mjs && node scripts/test-sms-parser.mjs && node scripts/test-sms-ingest.mjs && node scripts/test-webpush.mjs && node scripts/test-daily-digest.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

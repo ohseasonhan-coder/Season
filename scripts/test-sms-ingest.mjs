@@ -1,0 +1,66 @@
+// 아이폰 단축어 문자 수신(supabase/functions/sms-ingest/handler.js) 테스트
+// 실행: node scripts/test-sms-ingest.mjs
+
+import crypto from "node:crypto";
+import { createHandler } from "../supabase/functions/sms-ingest/handler.js";
+import { FakeSupabase } from "./lib/fake-supabase.mjs";
+
+const TOKEN = "sst_" + "a1".repeat(24);
+const U1 = "11111111-1111-1111-1111-111111111111";
+const hash = (s) => crypto.createHash("sha256").update(s).digest("hex");
+const CARD = "[Web발신]\n신한카드(1234)승인 홍*동 45,000원(일시불)12/09 19:21 스타벅스강남점 누적1,234,567원";
+
+function setup({ profile = { accounts: [{ name: "급여통장", type: "통장", active: true }, { name: "신한카드", type: "카드", active: true }] }, tokenRow = {} } = {}) {
+  const db = new FakeSupabase({ tables: {
+    asset_app_profiles: profile ? [{ user_id: U1, data: profile, updated_at: "x" }] : [],
+    app_transactions: [],
+    sms_ingest_tokens: [{ user_id: U1, token_hash: hash(TOKEN), day: null, day_count: 0, total_count: 0, ...tokenRow }],
+  } });
+  const handler = createHandler({ supabase: db, nowKst: () => new Date(2026, 11, 9, 20, 0, 0) });
+  const call = (body, headers = {}) => handler(new Request("http://x/", { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  return { db, call };
+}
+
+let failed = 0;
+const t = async (name, fn) => { try { await fn(); console.log("  ✓ " + name); } catch (e) { failed++; console.log("  ✗ " + name + " — " + e.message); } };
+const ok = (c, m) => { if (!c) throw new Error(m); };
+
+await t("카드 승인 문자 → 거래 추가, 단축어에 보여줄 메시지", async () => {
+  const s = setup(); const r = await s.call({ token: TOKEN, text: CARD }); const j = await r.json();
+  ok(r.status === 200 && j.added === 1 && j.message.startsWith("✅") && j.message.includes("45,000원"), JSON.stringify(j));
+  const row = s.db.t("app_transactions")[0];
+  ok(row.user_id === U1 && row.date === "2026-12-09" && row.data.amount === 45000 && row.data.source === "iphone-shortcut", JSON.stringify(row));
+  ok(s.db.t("sms_ingest_tokens")[0].total_count === 1, "사용 기록");
+});
+await t("같은 문자가 두 번 와도 1건만", async () => {
+  const s = setup(); await s.call({ token: TOKEN, text: CARD }); const j = await (await s.call({ token: TOKEN, text: CARD })).json();
+  ok(s.db.t("app_transactions").length === 1 && j.added === 0 && j.message.includes("이미"), JSON.stringify(j));
+});
+await t("토큰은 헤더로 보내도 됨", async () => {
+  const s = setup(); const j = await (await s.call({ text: CARD }, { "x-season-token": TOKEN })).json(); ok(j.added === 1, JSON.stringify(j));
+});
+await t("결제 문자가 아니면 추가 안 함", async () => {
+  const s = setup(); const j = await (await s.call({ token: TOKEN, text: "[Web발신] 인증번호 [123456]" })).json();
+  ok(j.ok && j.added === 0 && s.db.t("app_transactions").length === 0, JSON.stringify(j));
+});
+await t("잘못되거나 재발급 전 토큰은 거부", async () => {
+  const s = setup();
+  ok((await s.call({ token: "abc", text: CARD })).status === 401, "형식");
+  ok((await s.call({ token: "sst_" + "ff".repeat(24), text: CARD })).status === 401, "없는 토큰");
+  ok(s.db.t("app_transactions").length === 0, "추가됨");
+});
+await t("앱에서 동기화한 적 없거나 예전 저장 방식이면 안내 후 거부", async () => {
+  ok((await setup({ profile: null }).call({ token: TOKEN, text: CARD })).status === 409, "프로필 없음");
+  ok((await setup({ profile: { accounts: [], transactions: [{ id: "x" }] } }).call({ token: TOKEN, text: CARD })).status === 409, "예전 방식");
+});
+await t("하루 300건 넘으면 거부", async () => {
+  const s = setup({ tokenRow: { day: "2026-12-09", day_count: 300 } });
+  ok((await s.call({ token: TOKEN, text: CARD })).status === 429, "한도");
+});
+await t("빈 문자·GET 요청 거부", async () => {
+  const s = setup();
+  ok((await s.call({ token: TOKEN, text: "  " })).status === 400, "빈 문자");
+});
+
+if (failed) { console.log(`\n❌ ${failed}건 실패`); process.exit(1); }
+console.log("\n✅ 아이폰 문자 수신 테스트 통과");

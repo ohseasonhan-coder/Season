@@ -230,6 +230,7 @@ import {
 } from "./modules/index.js";
 import { pull as pullCloud, push as pushCloud, makeBaseStore } from "./cloudSync.js";
 import AutomationRunner from "./AutomationRunner.jsx";
+import AutomationSettings from "./AutomationSettings.jsx";
 
 // 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
 // 앱을 연 채로 새 배포가 나가면 예전 탭 파일이 사라져 불러오기에 실패함
@@ -456,6 +457,20 @@ export default function App() {
     }
   };
   useEffect(()=>{if(session?.user)loadCloudData();else{setCloudReady(false);setConflictData(null);}},[session?.user?.id]);
+  // 앱으로 돌아오면 서버 쪽 변경(단축어로 들어온 문자 거래, 서버가 만든 고정거래 등)을 다시 불러옴 (1분에 최대 1번)
+  const loadRef=useRef(null); loadRef.current=loadCloudData;
+  const lastPullRef=useRef(0);
+  const readyRef=useRef(false); readyRef.current=!!(session?.user&&cloudReady&&!conflictData);
+  useEffect(()=>{
+    const onVisible=()=>{
+      if(document.visibilityState!=="visible"||!readyRef.current||pushingRef.current)return;
+      if(Date.now()-lastPullRef.current<60000)return;
+      lastPullRef.current=Date.now();
+      loadRef.current?.();
+    };
+    document.addEventListener("visibilitychange",onVisible);
+    return()=>document.removeEventListener("visibilitychange",onVisible);
+  },[]);
   useEffect(()=>{
     if(!supabase||!session?.user||!cloudReady||conflictData)return;
     const t=setTimeout(()=>saveCloudData(false),900);
@@ -926,7 +941,7 @@ export default function App() {
             {tab==="simulation"&&<SimulationTab data={data} futureSim={futureSim}/>}
             {tab==="monthlyReport"&&<MonthlyReportTab data={data} monthlySeries={monthlySeries} budgetAnalysis={budgetAnalysis} financialAnalysis={financialAnalysis} dashboard={dashboard} dashboardDetail={dashboardDetail} taxAnalysis={taxAnalysis}/>}
             {tab==="decision"&&<DecisionCenterTab data={data} dashboard={dashboard} dashboardDetail={dashboardDetail} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim}/>}
-            {tab==="settings"&&<SettingsTab data={data} update={update}/>}
+            {tab==="settings"&&<><SettingsTab data={data} update={update}/><AutomationSettings data={data} update={update} session={session}/></>}
             {tab==="accounts"&&<AccountsTab data={data} update={update}/>}
             {tab==="data"&&<DataTab data={data} update={update} validations={validations} calculationAudit={calculationAudit}/>}
           <div className="legal-footer">

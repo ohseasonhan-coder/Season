@@ -1,0 +1,74 @@
+// 아이폰 단축어 → 결제 문자 → 거래 자동 입력
+// POST { "token": "sst_...", "text": "<문자 내용>" }  (토큰은 헤더 x-season-token 으로 보내도 됨)
+// 응답 { ok, added, message } — 단축어가 message를 알림으로 보여줌
+
+import { parseSmsText, setSmsClock } from "./lib/smsParser.js";
+
+const DAILY_LIMIT = 300;
+const MAX_TEXT = 2000;
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
+const won = (v) => Math.round(Number(v) || 0).toLocaleString("ko-KR") + "원";
+
+async function sha256hex(s) {
+  const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function createHandler({ supabase, nowKst }) {
+  setSmsClock(nowKst);
+
+  return async function handler(req) {
+    if (req.method !== "POST") return json({ ok: false, message: "POST로 보내주세요" }, 405);
+    let body = {};
+    const raw = await req.text();
+    try { body = JSON.parse(raw); } catch { body = { text: raw }; }
+    const token = String(body.token || req.headers.get("x-season-token") || "").trim();
+    const text = String(body.text ?? body.message ?? "").slice(0, MAX_TEXT);
+
+    if (!/^sst_[0-9a-f]{48}$/.test(token)) return json({ ok: false, message: "연동 토큰이 올바르지 않습니다. 앱 설정에서 다시 발급하세요." }, 401);
+    if (!text.trim()) return json({ ok: false, message: "문자 내용이 비어 있습니다" }, 400);
+
+    const { data: tok, error: tokErr } = await supabase.from("sms_ingest_tokens").select("user_id,day,day_count,total_count").eq("token_hash", await sha256hex(token)).maybeSingle();
+    if (tokErr) return json({ ok: false, message: "서버 오류" }, 500);
+    if (!tok) return json({ ok: false, message: "연동 토큰이 만료되었거나 재발급되었습니다. 앱 설정에서 새 토큰을 넣어주세요." }, 401);
+
+    const today = ((d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10))(nowKst());
+    const dayCount = tok.day === today ? tok.day_count : 0;
+    if (dayCount >= DAILY_LIMIT) return json({ ok: false, message: `하루 처리 한도(${DAILY_LIMIT}건)를 넘었습니다` }, 429);
+    await supabase.from("sms_ingest_tokens").update({ day: today, day_count: dayCount + 1, total_count: (tok.total_count || 0) + 1, last_used_at: new Date().toISOString() }).eq("user_id", tok.user_id);
+
+    const { data: prof, error: profErr } = await supabase.from("asset_app_profiles").select("data").eq("user_id", tok.user_id).maybeSingle();
+    if (profErr) return json({ ok: false, message: "서버 오류" }, 500);
+    if (!prof?.data) return json({ ok: false, message: "앱에서 로그인해 한 번 동기화한 뒤 사용하세요" }, 409);
+    if (Array.isArray(prof.data.transactions) && prof.data.transactions.length > 0) {
+      return json({ ok: false, message: "앱을 한 번 열어 새 저장 방식으로 동기화한 뒤 사용하세요" }, 409);
+    }
+
+    // 앱과 같은 방식으로 계좌 목록 전달 (카드는 출금 계좌로만)
+    const active = (Array.isArray(prof.data.accounts) ? prof.data.accounts : []).filter((a) => a && a.active && a.name);
+    const namesIn = active.filter((a) => a.type !== "카드").map((a) => a.name);
+    const namesOut = active.map((a) => a.name);
+    const parsed = parseSmsText(text, namesIn, namesOut);
+    if (!parsed.length) return json({ ok: true, added: 0, message: "결제·입금 내역을 찾지 못했습니다 (거래 추가 없음)" });
+
+    // 같은 문자가 두 번 와도 1건만: 문자 내용으로 id 고정
+    const textHash = await sha256hex(text);
+    const stamp = new Date().toISOString();
+    const rows = parsed.map((t, i) => {
+      const id = `sms-${textHash.slice(0, 20)}-${i}`;
+      const data = { ...t, id, smsRaw: String(t.smsRaw || "").slice(0, 300), source: "iphone-shortcut" };
+      return { user_id: tok.user_id, id, date: /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : null, data, updated_at: stamp };
+    });
+    const { data: existing } = await supabase.from("app_transactions").select("id").eq("user_id", tok.user_id).in("id", rows.map((r) => r.id));
+    const have = new Set((existing || []).map((r) => r.id));
+    const fresh = rows.filter((r) => !have.has(r.id));
+    if (fresh.length) {
+      const { error } = await supabase.from("app_transactions").upsert(fresh, { onConflict: "user_id,id", ignoreDuplicates: true });
+      if (error) return json({ ok: false, message: "거래 저장 실패" }, 500);
+    }
+    if (!fresh.length) return json({ ok: true, added: 0, message: "이미 추가된 문자입니다" });
+    const desc = fresh.map((r) => `${r.data.content || r.data.cat1} ${won(r.data.amount)} ${r.data.type}`).join(", ");
+    return json({ ok: true, added: fresh.length, message: `✅ ${desc} 추가` });
+  };
+}
