@@ -231,6 +231,7 @@ import {
 import { pull as pullCloud, push as pushCloud, makeBaseStore } from "./cloudSync.js";
 import AutomationRunner from "./AutomationRunner.jsx";
 import AutomationSettings from "./AutomationSettings.jsx";
+import { calcDashboard, calcBudgetAnalysis, calcMonthlySeries, calcFinancialAnalysis, calcTaxAnalysis, calcEventAnalysis, calcFutureSim } from "./finance.js";
 
 // 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
 // 앱을 연 채로 새 배포가 나가면 예전 탭 파일이 사라져 불러오기에 실패함
@@ -503,15 +504,7 @@ export default function App() {
   const accountNamesIn=useMemo(()=>accountOptions.filter(a=>a.type!=="카드").map(a=>a.name),[accountOptions]);
   const accountNamesOut=useMemo(()=>accountOptions.map(a=>a.name),[accountOptions]);
 
-  const dashboard=useMemo(()=>{
-    const month=thisMonthISO();
-    let income=0,expense=0;
-    data.transactions.forEach(t=>{if(monthOf(t.date)!==month)return;if(t.type==="수입")income+=n(t.amount);if(t.type==="지출")expense+=n(t.amount);});
-    const totalAssets=data.assets.filter(a=>a.kind==="자산").reduce((s,a)=>s+n(a.current),0);
-    const totalLiabs=data.assets.filter(a=>a.kind==="부채").reduce((s,a)=>s+n(a.current),0);
-    const portValue=data.portfolio.reduce((s,p)=>s+n(p.qty)*n(p.currentPrice||p.avgPrice),0);
-    return{month,income,expense,net:income-expense,totalAssets,totalLiabs,portValue,netWorth:totalAssets-totalLiabs+portValue};
-  },[data.transactions,data.assets,data.portfolio]);
+  const dashboard=useMemo(()=>calcDashboard(data,thisMonthISO()),[data.transactions,data.assets,data.portfolio,data.settings]);
 
   const validations=useMemo(()=>{
     const accountNames = data.accounts.map(a=>String(a.name||"").trim()).filter(Boolean);
@@ -549,15 +542,7 @@ export default function App() {
     ];
   },[data.transactions,data.accounts,data.assets,data.portfolio,data.budgets,data.events,data.settings]);
 
-  const budgetAnalysis=useMemo(()=>{
-    const month=thisMonthISO();
-    const totalIncome=data.transactions.filter(t=>monthOf(t.date)===month&&t.type==="수입").reduce((s,t)=>s+n(t.amount),0);
-    return data.budgets.map(b=>{
-      const spent=data.transactions.filter(t=>monthOf(t.date)===month&&t.type==="지출"&&t.cat1===b.cat1).reduce((s,t)=>s+n(t.amount),0);
-      const rate=b.budget>0?(spent/b.budget)*100:0;
-      return{...b,spent,rate,status:rate>=100?"초과":rate>=80?"주의":"정상",recommendedBudget:totalIncome*n(b.targetWeight)};
-    });
-  },[data.transactions,data.budgets]);
+  const budgetAnalysis=useMemo(()=>calcBudgetAnalysis(data,thisMonthISO()),[data.transactions,data.budgets]);
 
   // ── Web Push 알림: 예산 초과 감지 시 브라우저 알림
   useEffect(()=>{
@@ -581,11 +566,7 @@ export default function App() {
     }catch(e){console.warn("Push 알림 실패:",e);}
   },[budgetAnalysis]);
 
-  const monthlySeries=useMemo(()=>{
-    const m=new Map();
-    data.transactions.forEach(t=>{const k=monthOf(t.date);if(!k)return;if(!m.has(k))m.set(k,{month:k,income:0,expense:0});const row=m.get(k);if(t.type==="수입")row.income+=n(t.amount);if(t.type==="지출")row.expense+=n(t.amount);});
-    return[...m.values()].sort((a,b)=>a.month.localeCompare(b.month)).map(r=>({...r,net:r.income-r.expense}));
-  },[data.transactions]);
+  const monthlySeries=useMemo(()=>calcMonthlySeries(data.transactions),[data.transactions]);
 
   // ── 이상 지출 탐지: 전달 대비 카테고리별 150% 이상 급증 감지
   const anomalyAlerts=useMemo(()=>{
@@ -619,86 +600,13 @@ export default function App() {
     return alerts.sort((a,b)=>b.ratio-a.ratio);
   },[data.transactions,monthlySeries]);
 
-  const financialAnalysis=useMemo(()=>{
-    const rows=data.portfolio.map(p=>({...p,value:n(p.qty)*priceToKRW(p,data.settings),invested:n(p.qty)*investedToKRW(p,data.settings),currency:normalizeCurrency(p.currency)}));
-    const total=rows.reduce((s,r)=>s+r.value,0);
-    const mapped=rows.map(r=>{const weight=total>0?r.value/total:0,sigma=n(r.riskSigma||0.22);return{...r,weight,sigma,loss1:-r.value*sigma,state:weight>0.3?"쏠림 경고":weight>0.2?"주의":"정상"};});
-    const classMap={};mapped.forEach(r=>{classMap[r.assetClass||"기타"]=(classMap[r.assetClass||"기타"]||0)+r.value;});
-    return{rows:mapped,total,byClass:classMap};
-  },[data.portfolio,data.settings.fxUsdKrw]);
+  const financialAnalysis=useMemo(()=>calcFinancialAnalysis(data),[data.portfolio,data.settings]);
 
-  const taxAnalysis=useMemo(()=>{
-    const groups=[
-      {name:"ISA",predicate:p=>p.account==="ISA",taxLabel:`비과세 ${fmt(data.settings.isaTaxFreeLimit)} + 초과 ${fmtPct(data.settings.isaTaxRate*100)}`,taxRate:data.settings.isaTaxRate,note:`${data.settings.isaCycleYears}년 주기`},
-      {name:"연금저축",predicate:p=>p.account==="연금저축",taxLabel:`세액공제 ${fmtPct(data.settings.pensionTaxCreditRate*100)}`,taxRate:0,note:"연금계좌"},
-      {name:"IRP",predicate:p=>p.account==="IRP",taxLabel:`세액공제 ${fmtPct(data.settings.pensionTaxCreditRate*100)}`,taxRate:0,note:"퇴직연금"},
-      {name:"일반계좌",predicate:p=>!["ISA","연금저축","IRP"].includes(p.account),taxLabel:`배당 ${fmtPct(data.settings.taxableDividendTaxRate*100)}`,taxRate:data.settings.taxableDividendTaxRate,note:"과세계좌"},
-    ];
-    return groups.map(g=>{
-      const sel=data.portfolio.filter(g.predicate);
-      const value=sel.reduce((s,p)=>s+n(p.qty)*priceToKRW(p,data.settings),0);
-      const principal=sel.reduce((s,p)=>s+n(p.qty)*investedToKRW(p,data.settings),0);
-      const profit=value-principal;
-      const estimatedTax=g.name==="ISA"?Math.max(profit-n(data.settings.isaTaxFreeLimit),0)*n(g.taxRate):g.taxRate>0?Math.max(profit,0)*n(g.taxRate):0;
-      return{...g,count:sel.length,value,principal,profit,estimatedTax};
-    });
-  },[data.portfolio,data.settings]);
+  const taxAnalysis=useMemo(()=>calcTaxAnalysis(data),[data.portfolio,data.settings]);
 
-  const eventAnalysis=useMemo(()=>data.events.map(e=>{
-    const shortage=Math.max(n(e.amountNeeded)-n(e.currentPrepared),0);
-    return{...e,shortage,monthlyNeed:e.yearsFromNow>0?shortage/(n(e.yearsFromNow)*12):shortage,age:n(data.settings.currentAge)+n(e.yearsFromNow),progress:n(e.amountNeeded)>0?n(e.currentPrepared)/n(e.amountNeeded)*100:0};
-  }),[data.events,data.settings.currentAge]);
+  const eventAnalysis=useMemo(()=>calcEventAnalysis(data),[data.events,data.settings.currentAge]);
 
-  const futureSim=useMemo(()=>{
-    const rows=[];
-    let nasdaq=0,dividend=0,isaBalance=0,isaPrincipalInCycle=0,realizedIsaTaxSavedAcc=0,pensionCreditAcc=0,pensionTransferredAcc=0,taxableOverflowAcc=0,isaRolloverCount=0;
-    const years=Math.max(n(data.settings.retireAge)-n(data.settings.currentAge),0);
-    const wN=n(data.settings.targetNasdaqWeight)+n(data.settings.targetNasdaqHWeight),wD=n(data.settings.targetDividendWeight);
-    const weightedReturn=(n(data.settings.annualReturnNasdaq)*(wN||0))+(n(data.settings.annualReturnDividend)*(wD||0));
-    const isaAnnualLimit=Math.max(n(data.settings.isaAnnualLimit),0),isaCycleYears=Math.max(n(data.settings.isaCycleYears),1);
-    const isaTaxFreeLimit=Math.max(n(data.settings.isaTaxFreeLimit),0),isaTaxRate=Math.max(n(data.settings.isaTaxRate),0);
-    const normalTaxRate=Math.max(n(data.settings.taxableDividendTaxRate),0);
-    const pensionTaxCreditRate=Math.max(n(data.settings.pensionTaxCreditRate),0);
-    const isaPensionTransferDeductionCap=Math.max(n(data.settings.isaPensionTransferDeduction),0);
-    const isaPensionTransferRatio=clamp(n(data.settings.isaPensionTransferRatio||1),0,1);
-    const annualPensionContribution=Math.max(n(data.settings.annualPensionContribution),0);
-    const pensionAnnualTaxCreditLimit=Math.max(n(data.settings.pensionAnnualTaxCreditLimit),0);
-    for(let year=1;year<=years;year++){
-      let monthlyInvest=n(data.settings.monthlyInvestStage3);
-      if(year<=n(data.settings.stage1Years))monthlyInvest=n(data.settings.monthlyInvestStage1);
-      else if(year<=n(data.settings.stage2Years))monthlyInvest=n(data.settings.monthlyInvestStage2);
-      const annualInvest=monthlyInvest*12;
-      const annualIsaContribution=Math.min(annualInvest,isaAnnualLimit);
-      const annualTaxableOverflowInvest=Math.max(annualInvest-annualIsaContribution,0);
-      taxableOverflowAcc+=annualTaxableOverflowInvest;
-      nasdaq=(nasdaq+annualInvest*wN)*(1+n(data.settings.annualReturnNasdaq));
-      dividend=(dividend+annualInvest*wD)*(1+n(data.settings.annualReturnDividend));
-      const total=nasdaq+dividend;
-      const yearInCycle=((year-1)%isaCycleYears)+1;
-      if(yearInCycle===1){isaBalance=0;isaPrincipalInCycle=0;}
-      isaPrincipalInCycle+=annualIsaContribution;
-      isaBalance=(isaBalance+annualIsaContribution)*(1+weightedReturn);
-      const isaProfitInCycle=Math.max(isaBalance-isaPrincipalInCycle,0);
-      const normalTaxIfTaxable=isaProfitInCycle*normalTaxRate;
-      const isaTax=isaProfitInCycle<=isaTaxFreeLimit?0:(isaProfitInCycle-isaTaxFreeLimit)*isaTaxRate;
-      const currentCycleTaxSaved=Math.max(normalTaxIfTaxable-isaTax,0);
-      const annualPensionBaseCredit=Math.min(annualPensionContribution,pensionAnnualTaxCreditLimit)*pensionTaxCreditRate;
-      pensionCreditAcc+=annualPensionBaseCredit;
-      let cycleTransferAmount=0,cyclePensionCredit=0,maturityOccurred=false;
-      if(yearInCycle===isaCycleYears){
-        maturityOccurred=true;isaRolloverCount+=1;realizedIsaTaxSavedAcc+=currentCycleTaxSaved;
-        cycleTransferAmount=isaBalance*isaPensionTransferRatio;
-        const transferExtraEligible=Math.min(cycleTransferAmount*0.1,isaPensionTransferDeductionCap);
-        cyclePensionCredit=Math.min(cycleTransferAmount,transferExtraEligible)*pensionTaxCreditRate;
-        pensionCreditAcc+=cyclePensionCredit;pensionTransferredAcc+=cycleTransferAmount;
-        const newIsaSeedAmount=Math.min(isaBalance-cycleTransferAmount,isaAnnualLimit);
-        taxableOverflowAcc+=Math.max(isaBalance-cycleTransferAmount-newIsaSeedAmount,0);
-      }
-      const isaTaxSaved=realizedIsaTaxSavedAcc+(yearInCycle===isaCycleYears?0:currentCycleTaxSaved);
-      rows.push({age:n(data.settings.currentAge)+year,year,yearLabel:`${new Date().getFullYear()+year-1}`,monthlyInvest,annualInvest,nasdaq,dividend,isaTaxSaved,pensionCreditAcc,pensionTransferredAcc,cyclePensionCredit,cycleTransferAmount,total,isaBalance,isaPrincipalInCycle,isaProfitInCycle,yearInCycle,maturityOccurred,taxableOverflowAcc,isaRolloverCount});
-    }
-    return rows;
-  },[data.settings]);
+  const futureSim=useMemo(()=>calcFutureSim(data.settings),[data.settings]);
 
   const dashboardDetail=useMemo(()=>{
     const emergencyFund=data.assets.filter(a=>a.kind==="자산"&&a.includeInEmergency).reduce((s,a)=>s+n(a.current),0);

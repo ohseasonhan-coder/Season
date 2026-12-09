@@ -32,6 +32,9 @@ jobs:
       - name: 빌드
         run: npm run build
 
+      - name: 돈 계산 테스트 (세금·절세·은퇴·예산)
+        run: node scripts/test-finance.mjs
+
       - name: 고정거래 자동 생성 테스트 (UTC·한국 시간)
         run: |
           node scripts/test-fixed-auto.mjs

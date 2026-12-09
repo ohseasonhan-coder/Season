@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { STYLES } from "./styles/appStyles.js";
 import { initialLastAutoMonth } from "./fixedAuto.js";
+import { normalizeCurrency, getFxUsdKrw, getFxRate, priceToKRW, investedToKRW, getIsaUsedThisYear, calcTaxOptimization, calcCFOScoreFromMetrics, calcRetirementWithdrawal } from "./finance.js";
 import {
   KOREAN_FINANCIAL_INSTITUTIONS,
   CARD_INSTITUTION_HINTS,
@@ -1906,39 +1907,6 @@ function normalizeReturnRate(v, fallback=0.08) {
   return x > 1 ? x / 100 : x;
 }
 
-function calcCFOScoreFromMetrics({ income=0, expense=0, net=0, emergencyFund=0, investmentAssets=0, totalAssetsBase=0, retireTarget=0, retirementProgressPct=0, overBudgetCount=0 }) {
-  const emergencyMonths = expense > 0 ? emergencyFund / expense : 0;
-  const investmentRatioPct = totalAssetsBase > 0 ? investmentAssets / totalAssetsBase * 100 : 0;
-  const savingsRatePct = income > 0 ? net / income * 100 : 0;
-
-  let scoreConsumption = 0;
-  if (income <= 0 && expense <= 0) scoreConsumption = 12;
-  else if (savingsRatePct >= 50) scoreConsumption = 25;
-  else if (savingsRatePct >= 30) scoreConsumption = 21;
-  else if (savingsRatePct >= 20) scoreConsumption = 17;
-  else if (savingsRatePct >= 10) scoreConsumption = 11;
-  else if (savingsRatePct >= 0) scoreConsumption = 7;
-  else scoreConsumption = 3;
-  scoreConsumption = Math.max(0, scoreConsumption - overBudgetCount * 2);
-
-  let scoreInvestment = 0;
-  if (investmentRatioPct >= 70) scoreInvestment = 30;
-  else if (investmentRatioPct >= 50) scoreInvestment = 25;
-  else if (investmentRatioPct >= 30) scoreInvestment = 18;
-  else if (investmentRatioPct >= 10) scoreInvestment = 10;
-  else scoreInvestment = investmentAssets > 0 ? 6 : 3;
-
-  let scoreEmergency = 0;
-  if (emergencyMonths >= 6) scoreEmergency = 20;
-  else if (emergencyMonths >= 3) scoreEmergency = 15;
-  else if (emergencyMonths >= 1) scoreEmergency = 8;
-  else scoreEmergency = 2;
-
-  const scoreRetirement = retireTarget > 0 ? Math.round(clamp(retirementProgressPct / 100 * 25, 0, 25)) : 10;
-  const totalScore = clamp(Math.round(scoreConsumption + scoreInvestment + scoreEmergency + scoreRetirement), 0, 100);
-
-  return { totalScore, scoreConsumption, scoreInvestment, scoreEmergency, scoreRetirement, savingsRatePct, emergencyMonths, investmentRatioPct, retirementProgressPct };
-}
 
 function buildCFOScoreSimulation({ data={}, dashboard={}, dashboardDetail={}, financialAnalysis={}, baseMetrics={}, months=24 }) {
   const settings = data.settings || {};
@@ -3936,13 +3904,6 @@ function getAccountByKeyword(accounts = [], keywords = []) {
     || "";
 }
 
-function getIsaUsedThisYear(transactions = [], year = new Date().getFullYear()) {
-  return (transactions || [])
-    .filter(t => String(t.date || "").slice(0, 4) === String(year))
-    .filter(t => /ISA|개인종합자산관리|isa/i.test(`${t.inAccount || ""} ${t.outAccount || ""} ${t.cat1 || ""} ${t.cat2 || ""} ${t.content || ""} ${t.memo || ""}`))
-    .filter(t => t.type === "자산이동" || t.type === "지출")
-    .reduce((sum, t) => sum + n(t.amount), 0);
-}
 
 function validateTransactionRows(rows = [], data = {}) {
   const issues = [];
@@ -5615,19 +5576,6 @@ function AutoTriggerCard({rows,settings}){
 // ─── Portfolio Tab ────────────────────────────────────────────────────────────
 function normalizeStockQuery(v){ return String(v||"").toLowerCase().replace(/\s+/g,"").replace(/[()\-_.]/g,""); }
 function buildServerSymbolFromRow(row){ if(row.symbol) return row.symbol; if((row.market==="KRX"||row.market==="KRX ETF")&&/^\d{6}$/.test(String(row.code||row.ticker||""))) return `${String(row.code||row.ticker).padStart(6,"0")}.KS`; return String(row.ticker||row.code||"").trim().toUpperCase(); }
-function normalizeCurrency(v){ return String(v||"KRW").trim().toUpperCase(); }
-function getFxUsdKrw(settings){ return n(settings?.fxUsdKrw||0)>0?n(settings.fxUsdKrw):0; }
-function getFxRate(currency, settings){
-  const c=normalizeCurrency(currency);
-  if(c==="KRW")return 1;
-  if(c==="USD")return n(settings?.fxUsdKrw)||0;
-  if(c==="JPY")return n(settings?.fxJpyKrw)||0;
-  if(c==="EUR")return n(settings?.fxEurKrw)||0;
-  if(c==="CNY")return n(settings?.fxCnyKrw)||0;
-  return 0;
-}
-function priceToKRW(row, settings){ const price=n(row.currentPrice||row.avgPrice); const rate=getFxRate(row.currency,settings); return normalizeCurrency(row.currency)==="KRW"?price:(rate>0?price*rate:0); }
-function investedToKRW(row, settings){ const price=n(row.avgPrice); const fx=getFxUsdKrw(settings); return normalizeCurrency(row.currency)==="USD" ? (fx>0?price*fx:0) : price; }
 function loadMarketCache(){ try{ return JSON.parse(localStorage.getItem(MARKET_CACHE_KEY)||'{"quotes":{},"fx":null}'); }catch{ return {quotes:{},fx:null}; } }
 function saveMarketCache(cache){ try{ localStorage.setItem(MARKET_CACHE_KEY, JSON.stringify({quotes:{},fx:null,...cache,updatedAt:new Date().toISOString()})); }catch(error){ console.warn("시세 캐시 저장 실패:", error); } }
 function isFreshMarketAsOf(asOf, maxDays=MAX_MARKET_CACHE_AGE_DAYS){ const t=new Date(asOf||0).getTime(); return Number.isFinite(t)&&t>0&&Date.now()-t<=maxDays*24*60*60*1000; }
@@ -6099,76 +6047,6 @@ function BudgetTab({ data, update, budgetAnalysis }) {
 // ─── Analysis Tab ─────────────────────────────────────────────────────────────
 
 // ─── Tax / Optimization Tab ───────────────────────────────────────────────
-function calcTaxOptimization(data, taxAnalysis) {
-  const s = data.settings || {};
-  const groups = Object.fromEntries((taxAnalysis || []).map(g => [g.name, g]));
-  const isa = groups.ISA || { value:0, principal:0, profit:0, estimatedTax:0 };
-  const taxable = groups.일반계좌 || { value:0, principal:0, profit:0, estimatedTax:0 };
-  const pension = groups.연금저축 || { value:0 };
-  const irp = groups.IRP || { value:0 };
-
-  const pensionCurrent = Math.max(n(s.annualPensionContribution), 0);
-  const pensionLimit = Math.max(n(s.pensionAnnualTaxCreditLimit), 0);
-  const pensionGap = Math.max(pensionLimit - pensionCurrent, 0);
-  const pensionCreditRate = Math.max(n(s.pensionTaxCreditRate), 0);
-  const pensionExtraCredit = pensionGap * pensionCreditRate;
-
-  const isaCurrent = Math.max(n(s.annualIsaContributionCurrent), 0);
-  const isaLimit = Math.max(n(s.isaAnnualLimit), 0);
-  const isaGap = Math.max(isaLimit - isaCurrent, 0);
-  const normalTaxRate = Math.max(n(s.taxableDividendTaxRate), 0);
-  const isaTaxRate = Math.max(n(s.isaTaxRate), 0);
-  const isaTaxFreeLimit = Math.max(n(s.isaTaxFreeLimit), 0);
-  const expectedProfitRate = Math.max(n(s.expectedTaxableProfitRate || 0.08), 0);
-  const optimizingCash = Math.max(n(s.annualTaxOptimizingCash), 0);
-
-  const isaCurrentProfit = Math.max(n(isa.profit), 0);
-  const normalTaxIfIsaWasTaxable = isaCurrentProfit * normalTaxRate;
-  const isaTax = Math.max(isaCurrentProfit - isaTaxFreeLimit, 0) * isaTaxRate;
-  const isaSavedCurrent = Math.max(normalTaxIfIsaWasTaxable - isaTax, 0);
-
-  const taxableProfit = Math.max(n(taxable.profit), 0);
-  const taxableTaxNow = taxableProfit * normalTaxRate;
-
-  const possibleIsaMove = Math.min(optimizingCash || isaGap, isaGap);
-  const expectedProfitOnIsaMove = possibleIsaMove * expectedProfitRate;
-  const expectedNormalTax = expectedProfitOnIsaMove * normalTaxRate;
-  const expectedIsaTax = Math.max(expectedProfitOnIsaMove - Math.max(isaTaxFreeLimit - isaCurrentProfit, 0), 0) * isaTaxRate;
-  const expectedIsaSaving = Math.max(expectedNormalTax - expectedIsaTax, 0);
-
-  const totalImmediateBenefit = pensionExtraCredit + expectedIsaSaving;
-  const warnings = [];
-  if (pensionCurrent < pensionLimit) warnings.push(`연금 세액공제 한도가 ${fmt(pensionGap)}원 남아 있습니다.`);
-  if (isaCurrent < isaLimit) warnings.push(`ISA 연간 납입 여력이 ${fmt(isaGap)}원 남아 있습니다.`);
-  if (taxable.value > isa.value && isaGap > 0) warnings.push("일반계좌 비중이 ISA보다 크고 ISA 여력이 남아 있어 과세 효율 점검이 필요합니다.");
-  if (pensionCurrent > pensionLimit) warnings.push("연금 납입액이 세액공제 한도를 초과했습니다. 초과분은 공제 효과가 제한될 수 있습니다.");
-
-  const recommendations = [
-    {
-      title:"연금저축/IRP 세액공제 한도 채우기",
-      priority:pensionGap>0?"높음":"완료",
-      amount:pensionGap,
-      benefit:pensionExtraCredit,
-      reason:pensionGap>0 ? `추가 납입 기준 세액공제 참고값 ${fmt(pensionExtraCredit)}원` : "현재 설정 기준 세액공제 한도를 모두 채웠습니다.",
-    },
-    {
-      title:"ISA 납입 여력 우선 활용",
-      priority:isaGap>0?"높음":"완료",
-      amount:isaGap,
-      benefit:expectedIsaSaving,
-      reason:isaGap>0 ? `향후 기대수익 ${fmt(expectedProfitOnIsaMove)}원 가정 시 예상 절세 ${fmt(expectedIsaSaving)}원` : "현재 설정 기준 ISA 연간 한도를 모두 사용했습니다.",
-    },
-    {
-      title:"일반계좌 신규 매수 최소화",
-      priority:taxable.value>0&&isaGap>0?"중간":"점검",
-      amount:Math.min(taxable.value, isaGap),
-      benefit:taxableTaxNow,
-      reason:taxableProfit>0 ? `현재 일반계좌 평가이익 기준 추정 과세 노출 ${fmt(taxableTaxNow)}원` : "일반계좌 평가이익이 크지 않아 즉시 과세 부담은 제한적입니다.",
-    },
-  ];
-
-  return { isa, taxable, pension, irp, pensionCurrent, pensionLimit, pensionGap, pensionExtraCredit, isaCurrent, isaLimit, isaGap, isaSavedCurrent, taxableTaxNow, expectedIsaSaving, totalImmediateBenefit, warnings, recommendations };
-}
 
 
 // ─── 세금 캘린더 / 연간 타임라인 ──────────────────────────────────────────────
@@ -8328,22 +8206,10 @@ function SimulationTab({ data, futureSim }) {
       };
     };
 
-    const buildWithdrawal=(retireAge, startAsset)=>{
-      const rows=[];
-      let asset=Math.max(n(startAsset)-travelBucket,0);
-      for(let age=retireAge; age<=lifeAge; age++){
-        const y=age-retireAge;
-        const annualExpense=monthlyExpense0*12*Math.pow(1+inflation,y);
-        const annualPension=(pension0+(pensionAnnualInc*y))*12;
-        const travelExtra=y<travelYears ? travelBucket/travelYears : 0;
-        const needWithdraw=Math.max(annualExpense+travelExtra-annualPension,0);
-        const beginAsset=asset;
-        asset=Math.max((asset-needWithdraw)*(1+postReturn),0);
-        rows.push({age,year:y+1,beginAsset,annualExpense,annualPension,travelExtra,needWithdraw,endAsset:asset,shortfall:beginAsset<needWithdraw});
-      }
-      const firstZero=rows.find(r=>r.endAsset<=0);
-      return {rows,success:!firstZero,firstZeroAge:firstZero?.age||null,last:rows[rows.length-1]};
-    };
+    const buildWithdrawal=(retireAge, startAsset)=>calcRetirementWithdrawal({
+      retireAge, lifeAge, startAsset, monthlyExpense:monthlyExpense0, inflation, postReturn,
+      pensionMonthly:pension0, pensionAnnualIncrease:pensionAnnualInc, travelBucket, travelYears,
+    });
 
     const baseAcc=buildAccumulation(retireAge);
     const compareAcc=buildAccumulation(compareAge);
