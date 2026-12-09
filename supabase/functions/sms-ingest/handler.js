@@ -5,6 +5,7 @@
 
 import { parseSmsMessages, setSmsClock } from "./lib/smsParser.js";
 import { buildMonthSummary } from "./lib/monthSummary.js";
+import { isCancelTx, settleIncoming, CANCEL_WINDOW_DAYS } from "./lib/cancelMatch.js";
 
 const DAILY_LIMIT = 300;
 const MAX_TEXT = 2000;
@@ -84,14 +85,38 @@ export function createHandler({ supabase, nowKst }) {
     });
     const { data: existing } = await supabase.from("app_transactions").select("id").eq("user_id", tok.user_id).in("id", rows.map((r) => r.id));
     const have = new Set((existing || []).map((r) => r.id));
-    const fresh = rows.filter((r) => !have.has(r.id));
+    // 이미 원래 결제와 상계 처리한 취소 문자는 다시 처리하지 않음 (처리 기록은 notification_log에 'sms-cancel:<id>' 키로 120일 보관)
+    const { data: doneLog } = await supabase.from("notification_log").select("key").eq("user_id", tok.user_id).in("key", rows.map((r) => `sms-cancel:${r.id}`));
+    for (const l of doneLog || []) have.add(String(l.key).slice("sms-cancel:".length));
+    const freshRows = rows.filter((r) => !have.has(r.id));
+    if (!freshRows.length) return json({ ok: true, added: 0, message: "이미 추가된 문자입니다" });
+
+    // 승인취소: 최근 60일 안의 원래 결제를 찾아 함께 지움
+    let settle = { add: freshRows.map((r) => r.data), removeIds: [], offsets: [] };
+    const cancelDates = freshRows.filter((r) => isCancelTx(r.data) && r.date).map((r) => r.date).sort();
+    if (cancelDates.length) {
+      const [y, m, d] = cancelDates[0].split("-").map(Number);
+      const from = new Date(Date.UTC(y, m - 1, d - CANCEL_WINDOW_DAYS)).toISOString().slice(0, 10);
+      const { data: recent, error: recErr } = await supabase.from("app_transactions").select("id,data").eq("user_id", tok.user_id).gte("date", from).range(0, 4999);
+      if (recErr) return json({ ok: false, message: "서버 오류" }, 500);
+      settle = settleIncoming((recent || []).map((r) => ({ ...(r.data || {}), id: r.id })), freshRows.map((r) => r.data));
+    }
+    if (settle.removeIds.length) {
+      const { error } = await supabase.from("app_transactions").delete().eq("user_id", tok.user_id).in("id", settle.removeIds);
+      if (error) return json({ ok: false, message: "취소 처리 실패" }, 500);
+    }
+    if (settle.offsets.length) {
+      await supabase.from("notification_log").upsert(settle.offsets.map((o) => ({ user_id: tok.user_id, key: `sms-cancel:${o.cancel.id}` })), { onConflict: "user_id,key", ignoreDuplicates: true });
+    }
+    const addIds = new Set(settle.add.map((t) => t.id));
+    const fresh = freshRows.filter((r) => addIds.has(r.id)).map((r) => ({ ...r, data: settle.add.find((t) => t.id === r.id) }));
     if (fresh.length) {
       const { error } = await supabase.from("app_transactions").upsert(fresh, { onConflict: "user_id,id", ignoreDuplicates: true });
       if (error) return json({ ok: false, message: "거래 저장 실패" }, 500);
     }
-    if (!fresh.length) return json({ ok: true, added: 0, message: "이미 추가된 문자입니다" });
+    const offsetLines = settle.offsets.map((o) => `↩️ ${String(o.original.content || "").slice(0, 20)} ${won(o.original.amount)} 결제 취소 → 원래 거래와 함께 지웠어요`);
     // 단축어 알림에 보일 문구: "💳 스타벅스강남점 45,000원 · 커피/간식 · 신한카드"
     const line = (d) => `${d.type === "수입" ? "💰" : "💳"} ${d.content || d.cat1} ${won(d.amount)} · ${d.cat2 && d.cat2 !== "기타" ? d.cat2 : d.cat1} · ${d.type === "수입" ? d.inAccount : d.outAccount}${d.needsReview ? " (앱에서 확인 필요)" : ""}`;
-    return json({ ok: true, added: fresh.length, message: fresh.map((r) => line(r.data)).join("\n"), transactions: fresh.map((r) => ({ content: r.data.content, amount: r.data.amount, type: r.data.type, category: `${r.data.cat1}/${r.data.cat2}` })) });
+    return json({ ok: true, added: fresh.length, canceled: settle.offsets.length, message: [...offsetLines, ...fresh.map((r) => line(r.data))].join("\n"), transactions: fresh.map((r) => ({ content: r.data.content, amount: r.data.amount, type: r.data.type, category: `${r.data.cat1}/${r.data.cat2}` })) });
   };
 }

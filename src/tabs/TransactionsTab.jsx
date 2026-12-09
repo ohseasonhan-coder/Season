@@ -2,6 +2,7 @@
 import { guessCategory, parseSmsMessages } from "../smsParser.js";
 import { learnFromTransaction, applyToPendingSameMerchant } from "../merchantRules.js";
 import { bulkUpdate, bulkDelete } from "../bulkEdit.js";
+import { settleIncoming } from "../cancelMatch.js";
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { initialLastAutoMonth } from "../fixedAuto.js";
 import {
@@ -120,8 +121,15 @@ function ImportPanel({ data, update, accountNamesIn, accountNamesOut, onClose })
   const handleImport = () => {
     const toAdd = parsed.filter(r => selected.has(r.id));
     if (!toAdd.length) { showToast("가져올 항목을 선택하세요.", "warn"); return; }
-    update(d => ({ ...d, transactions: [...d.transactions, ...toAdd] }));
-    showToast(`${toAdd.length}건을 가져왔습니다.`, "success");
+    // 승인취소 문자는 원래 결제를 찾아 함께 지움 (지출·환급 이중 계산 방지)
+    const preview = settleIncoming(data.transactions, toAdd);
+    update(d => {
+      const r = settleIncoming(d.transactions, toAdd);
+      const drop = new Set(r.removeIds);
+      return { ...d, transactions: [...d.transactions.filter(t => !drop.has(t.id)), ...r.add] };
+    });
+    const offsetMsg = preview.offsets.length ? ` · 승인취소 ${preview.offsets.length}건은 원래 결제와 함께 지웠어요` : "";
+    showToast(`${preview.add.length}건을 가져왔습니다${offsetMsg}.`, "success");
     setDone(true);
     setTimeout(onClose, 1200);
   };

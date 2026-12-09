@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { fmt } from "./finance.js";
 import { confirmReviewed, isAccountGuessed } from "./merchantRules.js";
+import { findCancelPairs, removeCancelPairs, isCancelTx } from "./cancelMatch.js";
 
 export function pendingReview(data) {
   return (data.transactions || []).filter((t) => t.needsReview).sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -36,6 +37,7 @@ function ReviewSheet({ data, update, onClose }) {
   const reasons = cur ? [
     isAccountGuessed(cur) ? `${cur.type === "수입" ? "입금" : "출금"} 계좌를 추정했어요` : null,
     !cur.cat1 || cur.cat1 === "기타지출" ? "분류를 정하지 못했어요" : null,
+    isCancelTx(cur) ? "원래 결제를 찾지 못한 취소예요 (앱을 쓰기 전 결제이거나 부분 취소). 환급으로 둘지 확인해 주세요" : null,
   ].filter(Boolean) : [];
 
   return (
@@ -98,12 +100,39 @@ function ReviewSheet({ data, update, onClose }) {
 }
 
 // 대시보드 맨 위 카드
+function CancelPairsCard({ data, update }) {
+  const pairs = useMemo(() => findCancelPairs(data.transactions || []), [data.transactions]);
+  const [armed, setArmed] = useState(false);
+  const [done, setDone] = useState(0);
+  if (done) return <div className="card" style={{ padding: "10px 16px", marginBottom: 12, fontSize: 13, color: "var(--green)" }}>✓ 결제·취소 {done}쌍을 정리했어요. 지출과 수입이 실제와 같아졌어요.</div>;
+  if (!pairs.length) return null;
+  const total = pairs.reduce((s, p) => s + Number(p.original.amount || 0), 0);
+  const names = pairs.slice(0, 3).map((p) => p.original.content).join(", ") + (pairs.length > 3 ? ` 외 ${pairs.length - 3}건` : "");
+  return (
+    <div className="card" style={{ padding: "12px 16px", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", border: "1px solid var(--border2)" }}>
+      <span style={{ fontSize: 13 }}>
+        <strong>↩️ 결제 후 취소된 거래 {pairs.length}쌍</strong>
+        <span style={{ color: "var(--text3)", marginLeft: 8 }}>{names} · {fmt(total)}원이 지출과 환급 수입에 이중으로 잡혀 있어요</span>
+      </span>
+      <span style={{ display: "flex", gap: 6 }}>
+        <button className="btn btn-sm btn-primary" onClick={() => {
+          if (!armed) { setArmed(true); return; }
+          update((d) => removeCancelPairs(d, findCancelPairs(d.transactions || [])));
+          setDone(pairs.length); setArmed(false);
+        }}>{armed ? `한 번 더 누르면 ${pairs.length * 2}건 삭제` : "둘 다 지우기"}</button>
+        {armed && <button className="btn btn-sm btn-ghost" onClick={() => setArmed(false)}>취소</button>}
+      </span>
+    </div>
+  );
+}
+
 export default function ReviewInbox({ data, update }) {
   const [open, setOpen] = useState(false);
   const count = useMemo(() => (data.transactions || []).filter((t) => t.needsReview).length, [data.transactions]);
-  if (!count && !open) return null;
+  if (!count && !open) return <CancelPairsCard data={data} update={update} />;
   return (
     <>
+      <CancelPairsCard data={data} update={update} />
       {count > 0 && (
         <button type="button" className="card" onClick={() => setOpen(true)}
           style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", marginBottom: 12, cursor: "pointer", border: "1px solid var(--amber)", textAlign: "left" }}>

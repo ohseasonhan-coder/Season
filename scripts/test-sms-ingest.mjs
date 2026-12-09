@@ -14,6 +14,7 @@ function setup({ profile = { accounts: [{ name: "급여통장", type: "통장", 
   const db = new FakeSupabase({ tables: {
     asset_app_profiles: profile ? [{ user_id: U1, data: profile, updated_at: "x" }] : [],
     app_transactions: [],
+    notification_log: [],
     sms_ingest_tokens: [{ user_id: U1, token_hash: hash(TOKEN), day: null, day_count: 0, total_count: 0, ...tokenRow }],
   } });
   const handler = createHandler({ supabase: db, nowKst: () => new Date(2026, 11, 9, 20, 0, 0) });
@@ -53,6 +54,24 @@ await t("요약도 토큰이 틀리면 거부, 알 수 없는 요청은 400", as
   const s = setup();
   ok((await s.call({ token: "sst_" + "0".repeat(48), action: "summary" })).status === 401, "토큰");
   ok((await s.call({ token: TOKEN, action: "delete-all" })).status === 400, "알 수 없는 요청");
+});
+await t("승인취소 문자: 원래 결제를 찾아 함께 지움, 같은 취소 문자가 또 와도 다시 처리 안 함", async () => {
+  const s = setup({ profile: { accounts: [{ name: "현대카드", type: "카드", active: true }] } });
+  const PAY = "[Web발신]\n현대카드 승인\n홍*동님\n23,000원 일시불\n12/08 18:00\n해밀상회";
+  const CANCEL = "[Web발신]\n현대카드 승인취소\n홍*동님\n23,000원\n12/09 18:00\n해밀상회";
+  await s.call({ token: TOKEN, text: PAY });
+  ok(s.db.t("app_transactions").length === 1, "결제 저장");
+  const j = await (await s.call({ token: TOKEN, text: CANCEL })).json();
+  ok(j.canceled === 1 && j.added === 0 && s.db.t("app_transactions").length === 0, JSON.stringify(j));
+  ok(j.message === "↩️ 해밀상회 23,000원 결제 취소 → 원래 거래와 함께 지웠어요", j.message);
+  const again = await (await s.call({ token: TOKEN, text: CANCEL })).json();
+  ok(again.added === 0 && s.db.t("app_transactions").length === 0 && again.message.includes("이미"), JSON.stringify(again));
+});
+await t("원래 결제가 없는 취소 문자는 환급으로 추가하고 확인 필요", async () => {
+  const s = setup({ profile: { accounts: [{ name: "현대카드", type: "카드", active: true }, { name: "급여통장", type: "통장", active: true }] } });
+  const j = await (await s.call({ token: TOKEN, text: "[Web발신]\n현대카드 승인취소\n홍*동님\n23,000원\n12/09 18:00\n해밀상회" })).json();
+  const d = s.db.t("app_transactions")[0].data;
+  ok(j.added === 1 && d.type === "수입" && d.needsReview === true, JSON.stringify(d));
 });
 await t("같은 문자가 두 번 와도 1건만", async () => {
   const s = setup(); await s.call({ token: TOKEN, text: CARD }); const j = await (await s.call({ token: TOKEN, text: CARD })).json();
