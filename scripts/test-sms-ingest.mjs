@@ -47,7 +47,7 @@ await t("이번 달 요약: 문자 없이 토큰만 보내면 지출·예산 요
   add("a", "2026-12-01", 100000); add("b", "2026-12-09", 32000); add("c", "2026-11-30", 999999);
   const r = await s.call({ token: TOKEN, action: "summary" }); const j = await r.json();
   ok(r.status === 200 && j.spentMonth === 132000 && j.spentToday === 32000, JSON.stringify(j));
-  ok(j.message === "12월 지출 13만 2천원, 오늘 3만 2천원. 예산 50만원 중 26% 썼고 36만 8천원 남았어요.", j.message);
+  ok(j.message === "12월 지출 13만 2천원, 오늘 3만 2천원. 예산 50만원 중 26% 썼고 36만 8천원 남았어요. 이 속도면 월말 약 45만 5천원으로 예산 안에서 끝나요.", j.message);
   ok(s.db.t("app_transactions").length === 3, "거래가 추가되지 않음");
 });
 await t("요약도 토큰이 틀리면 거부, 알 수 없는 요청은 400", async () => {

@@ -1,16 +1,19 @@
 // ─── 휴대폰 알림 판단 ───────────────────────────────────────────────────────
 // 서버(supabase/functions/daily-digest)가 매일 21시(한국 시간)에 사용자별로 호출
-// 외부 의존성 없음 — 앱 코드와 서버가 같은 파일을 씀
+// 외부 의존성 없음(forecast.js·finance.js만 사용) — 앱 코드와 서버가 같은 파일을 씀
 //
 // 알림 종류 (설정: data.settings.notify)
 //   budget    예산 초과(100%)·주의(80%) — 같은 달·같은 항목은 단계별 1번만
 //   monthly   월말 결산 — 매월 1일, 지난달 요약
 //   big       큰 지출 — 설정 금액 이상 지출 (최근 3일 이내 거래만)
+//   forecast  월말 예상 지출이 예산을 넘을 것 같을 때 — 매월 10일~말일 3일 전 사이 한 번
 //   fixed     고정거래 자동 추가 안내 — 서버가 방금 만든 것만 (앱에서 만든 건 이미 화면에서 봤으므로 제외)
 // sent: 이미 보낸 알림 키 집합 → 같은 알림을 매일 반복하지 않음
 // opts.newFixed: 이번 실행에서 서버가 자동 생성한 고정거래 목록
 
-export const DEFAULT_NOTIFY = { enabled: true, budget: true, monthly: true, big: true, bigAmount: 300000, fixed: true };
+import { projectMonthEnd } from "./forecast.js";
+
+export const DEFAULT_NOTIFY = { enabled: true, budget: true, monthly: true, big: true, bigAmount: 300000, fixed: true, forecast: true };
 const RECENT_DAYS = 3;
 const MAX_LINES = 4;
 
@@ -64,6 +67,14 @@ export function buildAlerts(data, now, sent = new Set(), opts = {}) {
       const overKey = `budget:${month}:${b.cat1}:over`;
       if (pct >= 100) push(overKey, `${b.cat1} 예산 초과 · ${won(spent)} / ${won(budget)} (${pct}%)`, 0);
       else if (pct >= 80 && !sent.has(overKey)) push(`budget:${month}:${b.cat1}:warn`, `${b.cat1} 예산 ${pct}% 사용 · 남은 금액 ${won(budget - spent)}`, 2);
+    }
+  }
+
+  // 2-1) 월말 예상 초과 (이미 넘은 경우는 예산 초과 알림이 따로 감)
+  if (prefs.forecast && now.getDate() >= 10) {
+    const f = projectMonthEnd(data, now, { bigAmount: num(prefs.bigAmount) || 300000 });
+    if (f.daysLeft >= 3 && f.budgetTotal > 0 && f.spentSoFar < f.budgetTotal && f.overBudget >= f.budgetTotal * 0.03) {
+      push(`forecast:${month}`, `월말 예상 지출 ${won(f.projected)} · 예산보다 ${won(f.overBudget)} 넘을 것 같아요`, 2.5);
     }
   }
 

@@ -135,6 +135,7 @@ function NotificationCard({ data, update, session }) {
             <input type="number" min={10000} step={10000} disabled={!prefs.enabled || !prefs.big} value={prefs.bigAmount}
               onChange={(e) => setPref("bigAmount", Math.max(0, Number(e.target.value) || 0))} style={{ width: 140 }} />원 이상
           </div>
+          <Toggle disabled={!prefs.enabled} checked={prefs.forecast !== false} onChange={(v) => setPref("forecast", v)} label="월말 예상 초과" hint="이 속도면 이번 달 예산을 넘을 것 같을 때 (매월 10일 이후, 한 달에 한 번)" />
           <Toggle disabled={!prefs.enabled} checked={prefs.fixed} onChange={(v) => setPref("fixed", v)} label="고정거래 자동 추가" hint="앱을 안 연 사이 월급·관리비 등이 추가되면" />
         </div>
       </div>
