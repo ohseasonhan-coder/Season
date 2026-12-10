@@ -35,6 +35,7 @@ function ReviewSheet({ data, update, onClose }) {
     next("삭제했어요");
   };
   const reasons = cur ? [
+    cur.addedBy ? `${cur.addedByLabel || "가족"}님이 함께 보는 가계부에서 입력했어요. 내용이 맞는지 확인해 주세요` : null,
     isAccountGuessed(cur) ? `${cur.type === "수입" ? "입금" : "출금"} 계좌를 추정했어요` : null,
     !cur.cat1 || cur.cat1 === "기타지출" ? "분류를 정하지 못했어요" : null,
     isCancelTx(cur) ? "원래 결제를 찾지 못한 취소예요 (앱을 쓰기 전 결제이거나 부분 취소). 환급으로 둘지 확인해 주세요" : null,

@@ -903,6 +903,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
                   <td style={{maxWidth:160,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                     {t.smsImported&&<span title="문자로 자동 입력된 거래" style={{marginRight:4}}>📩</span>}
                     <Hl text={t.content}/>
+                    {t.addedBy&&<span title="가족이 함께 보는 가계부에서 입력한 거래" style={{marginLeft:6,fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:99,background:"var(--accent-bg)",color:"var(--accent)"}}>👪 {t.addedByLabel||"가족"}</span>}
                     {t.needsReview&&<span title="카테고리나 계좌를 확인하고 '수정'에서 저장하면 사라집니다" style={{marginLeft:6,fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:99,background:"rgba(240,180,41,.15)",color:"var(--amber)"}}>확인 필요</span>}
                     {t.memo&&<div style={{fontSize:11,color:"var(--text3)",marginTop:2}}><Hl text={t.memo}/></div>}
                   </td>

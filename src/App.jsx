@@ -32,6 +32,10 @@ import ReviewInbox from "./ReviewInbox.jsx";
 import ForecastCard from "./ForecastCard.jsx";
 import RecurringCard from "./RecurringCard.jsx";
 import CardBillCard from "./CardBillCard.jsx";
+import HouseholdSettings from "./HouseholdSettings.jsx";
+import { useHousehold } from "./useHousehold.js";
+import JoinBanner from "./JoinBanner.jsx";
+import { normalizeInviteCode } from "./household.js";
 import { calcDashboard, calcBudgetAnalysis, calcMonthlySeries, calcFinancialAnalysis, calcTaxAnalysis, calcEventAnalysis, calcFutureSim } from "./finance.js";
 
 // 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
@@ -47,6 +51,7 @@ const lazyWithReload = (load) => lazy(() =>
   }).then((mod) => { try { sessionStorage.removeItem("season-chunk-reload"); } catch {} return mod; })
 );
 const AnalysisTab = lazyWithReload(() => import("./tabs/AnalysisTab.jsx"));
+const SharedBook = lazyWithReload(() => import("./SharedBook.jsx"));
 // 대시보드(첫 화면) 외의 탭은 처음 열 때 불러옴 → 첫 화면 로딩이 가벼워짐
 const TransactionsTab = lazyWithReload(() => import("./tabs/TransactionsTab.jsx").then((m) => ({ default: m.TransactionsTab })));
 const AssetsTab = lazyWithReload(() => import("./tabs/AssetsTab.jsx").then((m) => ({ default: m.AssetsTab })));
@@ -215,6 +220,30 @@ export default function App() {
   const [cloudReady,setCloudReady]=useState(false);
   const [showFab,setShowFab]=useState(false);
   const [showMobileMore,setShowMobileMore]=useState(false);
+
+  // ── 가족과 함께 보기: 내 가계부 / 함께 보는 가계부 전환, 초대 링크(?join=코드) ──
+  const household=useHousehold(session);
+  const [bookView,setBookView]=useState(()=>{try{return localStorage.getItem("season-book-view")||"me";}catch{return "me";}});
+  useEffect(()=>{try{localStorage.setItem("season-book-view",bookView);}catch{}},[bookView]);
+  const sharedMembership=bookView!=="me"?household.joined.find(j=>j.owner_id===bookView):null;
+  const bookSwitcher=(extra={})=>household.joined.length>0?(
+    <select className="book-switcher" aria-label="보는 가계부" value={sharedMembership?bookView:"me"} onChange={e=>setBookView(e.target.value)}
+      style={{width:"auto",padding:"4px 8px",fontSize:13,fontWeight:600,...extra}}>
+      <option value="me">📒 내 가계부</option>
+      {household.joined.map(j=><option key={j.owner_id} value={j.owner_id}>👪 {j.owner_label||"대표"}님 가계부</option>)}
+    </select>):null;
+  // 메뉴를 누르면 내 가계부 화면으로 (처음 열 때는 마지막에 보던 가계부 유지)
+  const tabMountedRef=useRef(false);
+  useEffect(()=>{ if(!tabMountedRef.current){tabMountedRef.current=true;return;} setBookView("me"); },[tab]);
+  useEffect(()=>{ if(bookView!=="me"&&household.loaded&&!household.joined.some(j=>j.owner_id===bookView)) setBookView("me"); },[bookView,household.joined,household.loaded]);
+  const [pendingJoin,setPendingJoin]=useState(()=>{
+    try{
+      const q=new URLSearchParams(window.location.search).get("join");
+      if(q){ localStorage.setItem("season-pending-join",q); const u=new URL(window.location.href); u.searchParams.delete("join"); window.history.replaceState(null,"",u.toString()); }
+      return normalizeInviteCode(q||localStorage.getItem("season-pending-join")||"");
+    }catch{return "";}
+  });
+  const clearPendingJoin=()=>{setPendingJoin("");try{localStorage.removeItem("season-pending-join");}catch{}};
 
   useEffect(()=>{ saveData(data); },[data]);
 
@@ -541,9 +570,10 @@ export default function App() {
       <header className="mobile-header">
         <div className="mobile-header-left">
           <div className="mobile-header-logo">S</div>
-          <span className="mobile-header-title">{PAGE_TITLES[tab]||"Season Finance"}</span>
+          <span className="mobile-header-title">{sharedMembership?"함께 보는 가계부":(PAGE_TITLES[tab]||"Season Finance")}</span>
         </div>
         <div className="mobile-header-right">
+          {bookSwitcher({maxWidth:140,fontSize:12,padding:"3px 6px"})}
           {dashboard.net!==0&&(
             <span className={`mobile-header-badge ${dashboard.net>=0?"surplus":"deficit"}`}>
               {dashboard.net>=0?"▲":"▼"} {fmt(Math.abs(dashboard.net)/10000)}만
@@ -644,8 +674,9 @@ export default function App() {
         <div className={`main ${sidebarOpen ? "" : "expanded"}`}>
           <AuthBar session={session} syncState={syncState} onLoadCloud={loadCloudData} onSaveCloud={()=>saveCloudData(true)}/>
           <div className="topbar">
-            <div className="topbar-title">{PAGE_TITLES[tab]||tab}</div>
+            <div className="topbar-title">{sharedMembership?"함께 보는 가계부":(PAGE_TITLES[tab]||tab)}</div>
             <div className="topbar-right">
+              {bookSwitcher()}
               <button className="topbar-search-btn" onClick={()=>setShowCmd(true)} title="검색 (Ctrl+K)">
                 🔍 <span className="topbar-search-label">검색</span>
                 <kbd className="topbar-kbd">⌘K</kbd>
@@ -668,7 +699,9 @@ export default function App() {
           </div>
 
           <div className="page">
+            <JoinBanner code={pendingJoin} session={session} onClose={clearPendingJoin} onJoined={(r)=>{clearPendingJoin();if(r?.owner_id)setBookView(r.owner_id);}}/>
             <Suspense fallback={<TabLoading/>}>
+            {sharedMembership?<SharedBook key={sharedMembership.owner_id} session={session} membership={sharedMembership} onBack={()=>setBookView("me")}/>:<>
             {tab==="dashboard"&&<ReviewInbox data={data} update={update}/>}
             {tab==="dashboard"&&<ForecastCard data={data}/>}
             {tab==="dashboard"&&<CardBillCard data={data} update={update}/>}
@@ -689,9 +722,10 @@ export default function App() {
             {tab==="simulation"&&<SimulationTab data={data} futureSim={futureSim}/>}
             {tab==="monthlyReport"&&<MonthlyReportTab data={data} monthlySeries={monthlySeries} budgetAnalysis={budgetAnalysis} financialAnalysis={financialAnalysis} dashboard={dashboard} dashboardDetail={dashboardDetail} taxAnalysis={taxAnalysis}/>}
             {tab==="decision"&&<DecisionCenterTab data={data} dashboard={dashboard} dashboardDetail={dashboardDetail} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim}/>}
-            {tab==="settings"&&<><SettingsTab data={data} update={update}/><AutomationSettings data={data} update={update} session={session}/></>}
+            {tab==="settings"&&<><SettingsTab data={data} update={update}/><AutomationSettings data={data} update={update} session={session}/><HouseholdSettings session={session} pendingJoin={pendingJoin} onJoined={(r)=>{clearPendingJoin();if(r?.owner_id)setBookView(r.owner_id);}}/></>}
             {tab==="accounts"&&<AccountsTab data={data} update={update}/>}
             {tab==="data"&&<DataTab data={data} update={update} validations={validations} calculationAudit={calculationAudit}/>}
+            </>}
             </Suspense>
           <div className="legal-footer">
             이 서비스는 <strong>투자자문업 미등록 개인 재무 현황 계산기</strong>입니다. 제공되는 모든 수치·분석·제안은 사용자가 직접 입력한 데이터를 기반으로 한 참고용이며, 투자 결정의 근거로 사용하지 마세요.
