@@ -1,11 +1,12 @@
-// 매일 21시(KST) 예약 실행되는 서버 작업
+// 매 정시(pg_cron '0 * * * *') 실행되는 서버 작업 — 사용자가 고른 알림 시각(기본 21시, 한국 시간)이 된 사람만 처리
 //   1) 고정거래 자동 생성 (앱을 안 열어도 생성)
 //   2) 알림 판단 → 사용자별 하루 1개 휴대폰 알림 발송
 // 호출 방식
 //   - 예약 실행(pg_cron): 헤더 x-cron-secret, body {mode:"run"} / {mode:"dry"}(발송·저장 없이 점검) / {mode:"init"}(VAPID 키 준비)
+//     점검용 옵션: hour(그 시각 사용자로 계산), all:true(시각과 상관없이 모든 사용자)
 //   - 앱의 '테스트 알림' 버튼: 사용자 로그인 토큰, body {mode:"test"}
 
-import { buildAlerts, composeNotification } from "./lib/notifyRules.js";
+import { buildAlerts, composeNotification, notifyHour } from "./lib/notifyRules.js";
 import { applyFixedAutoGeneration } from "./lib/fixedAuto.js";
 import { generateVapidKeys, sendWebPush } from "./lib/webpush.js";
 
@@ -66,14 +67,17 @@ export function createHandler({ supabase, nowKst, fetchImpl = fetch }) {
     return r;
   }
 
-  async function run({ dry }) {
+  async function run({ dry, hour, all }) {
     const now = nowKst();
+    const curHour = Number.isInteger(hour) ? hour : now.getHours();   // nowKst()는 한국 시각을 담은 Date
+    const allProfiles = await allRows(() => supabase.from("asset_app_profiles").select("user_id,data,updated_at").order("user_id"));
+    const profiles = all ? allProfiles : allProfiles.filter((p) => notifyHour(p.data?.settings) === curHour);
+    if (!profiles.length) return { hour: curHour, users: allProfiles.length, due: 0, fixedAdded: 0, fixedSkippedLegacy: 0, notified: 0, alerts: 0, sent: 0, failed: 0, removed: 0, errors: 0 };
     const vapid = dry ? null : await ensureVapid();
-    const profiles = await allRows(() => supabase.from("asset_app_profiles").select("user_id,data,updated_at").order("user_id"));
     const subsAll = await allRows(() => supabase.from("push_subscriptions").select("endpoint,user_id,p256dh,auth,fail_count").order("endpoint"));
     const subsBy = new Map();
     for (const s of subsAll) subsBy.set(s.user_id, [...(subsBy.get(s.user_id) || []), s]);
-    const summary = { users: profiles.length, fixedAdded: 0, fixedSkippedLegacy: 0, notified: 0, alerts: 0, sent: 0, failed: 0, removed: 0, errors: 0 };
+    const summary = { hour: curHour, users: allProfiles.length, due: profiles.length, fixedAdded: 0, fixedSkippedLegacy: 0, notified: 0, alerts: 0, sent: 0, failed: 0, removed: 0, errors: 0 };
     const cutoff = new Date(Date.now() - LOG_KEEP_DAYS * 864e5).toISOString();
 
     for (const p of profiles) {
@@ -124,7 +128,7 @@ export function createHandler({ supabase, nowKst, fetchImpl = fetch }) {
         console.warn("사용자 처리 실패:", e?.message || e);
       }
     }
-    if (!dry) await supabase.from("notification_log").delete().lt("sent_at", cutoff);
+    if (!dry && curHour === 21) await supabase.from("notification_log").delete().lt("sent_at", cutoff);   // 오래된 기록 정리는 하루 한 번
     return summary;
   }
 
@@ -142,7 +146,7 @@ export function createHandler({ supabase, nowKst, fetchImpl = fetch }) {
       if (error || !u?.user?.id) return json({ ok: false, error: "로그인이 필요합니다" }, 401);
       const { data: subs } = await supabase.from("push_subscriptions").select("endpoint,user_id,p256dh,auth,fail_count").eq("user_id", u.user.id);
       if (!subs?.length) return json({ ok: false, error: "이 계정에 알림이 켜진 기기가 없습니다" }, 404);
-      const r = await sendToSubscriptions(subs, { title: "Season 테스트 알림", body: "휴대폰 알림이 정상적으로 설정되었습니다. 매일 저녁 9시에 필요한 알림만 보내드려요.", url: "/", tag: "season-test" }, await ensureVapid());
+      const r = await sendToSubscriptions(subs, { title: "Season 테스트 알림", body: "휴대폰 알림이 정상적으로 설정되었습니다. 정한 시간에 필요한 알림만 보내드려요.", url: "/", tag: "season-test" }, await ensureVapid());
       return json({ ok: r.sent > 0, ...r }, r.sent > 0 ? 200 : 502);
     }
 
@@ -151,7 +155,10 @@ export function createHandler({ supabase, nowKst, fetchImpl = fetch }) {
     const expected = await secret("cron_secret");
     if (!expected || given.length !== expected.length || given !== expected) return json({ ok: false, error: "unauthorized" }, 401);
     if (mode === "init") { const v = await ensureVapid(); return json({ ok: true, publicKey: v.publicKey }); }
-    if (mode === "run" || mode === "dry") return json({ ok: true, mode, ...(await run({ dry: mode === "dry" })) });
+    if (mode === "run" || mode === "dry") {
+      const hour = Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : undefined;
+      return json({ ok: true, mode, ...(await run({ dry: mode === "dry", hour, all: body.all === true })) });
+    }
     return json({ ok: false, error: "unknown mode" }, 400);
   };
 }

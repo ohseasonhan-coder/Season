@@ -1,7 +1,7 @@
 // 휴대폰 알림 판단(src/notifyRules.js) 테스트
 // 실행: node scripts/test-notify-rules.mjs
 
-import { buildAlerts, composeNotification } from "../src/notifyRules.js";
+import { buildAlerts, composeNotification, notifyHour } from "../src/notifyRules.js";
 
 const day = (y, m, d) => new Date(y, m - 1, d, 21, 0, 0);
 const tx = (id, date, type, cat1, amount, extra = {}) => ({ id, date, type, cat1, amount, content: extra.content || cat1, ...extra });
@@ -57,6 +57,11 @@ t("하루 1개로 묶기: 4줄 + '외 N건', 중요도 순(예산 초과 먼저)
   eq(a[0].key, "budget:2026-12:식비:over", "첫 줄"); eq(n.body.split("\n").length, 5, "줄 수");
   if (!n.title.includes("6건") || !n.body.includes("외 2건")) throw new Error(n.title + " / " + n.body);
   eq(composeNotification([]), null, "없으면 null");
+});
+
+t("알림 시각: 기본 21시, 0~23 정수만 인정", () => {
+  const h = (v) => notifyHour({ notify: { hour: v } });
+  if (notifyHour({}) !== 21 || h(8) !== 8 || h(0) !== 0 || h(24) !== 21 || h("8") !== 8 || h(7.5) !== 21 || h(null) !== 21) throw new Error("시각 판정");
 });
 
 if (failed) { console.log(`\n❌ ${failed}건 실패`); process.exit(1); }

@@ -1,5 +1,5 @@
 // ─── 휴대폰 알림 판단 ───────────────────────────────────────────────────────
-// 서버(supabase/functions/daily-digest)가 매일 21시(한국 시간)에 사용자별로 호출
+// 서버(supabase/functions/daily-digest)가 매 정시에 깨어나, 알림 시간(settings.notify.hour, 기본 21시·한국 시간)이 된 사용자만 처리
 // 외부 의존성 없음(forecast.js·cardBill.js·finance.js만 사용) — 앱 코드와 서버가 같은 파일을 씀
 //
 // 알림 종류 (설정: data.settings.notify)
@@ -15,7 +15,8 @@
 import { projectMonthEnd } from "./forecast.js";
 import { previewCardBills } from "./cardBill.js";
 
-export const DEFAULT_NOTIFY = { enabled: true, budget: true, monthly: true, big: true, bigAmount: 300000, fixed: true, forecast: true, cardBill: true };
+export const DEFAULT_NOTIFY = { enabled: true, budget: true, monthly: true, big: true, bigAmount: 300000, fixed: true, forecast: true, cardBill: true, hour: 21 };
+export const NOTIFY_HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
 const RECENT_DAYS = 3;
 const MAX_LINES = 4;
 
@@ -27,6 +28,13 @@ const md = (date) => { const [, m, d] = String(date).split("-"); return `${Numbe
 
 export function notifyPrefs(settings) {
   return { ...DEFAULT_NOTIFY, ...((settings && settings.notify) || {}) };
+}
+// 알림 받을 시각(0~23, 한국 시간). 이상한 값이면 기본 21시
+export function notifyHour(settings) {
+  const raw = settings?.notify?.hour;
+  if (raw === undefined || raw === null || raw === "") return DEFAULT_NOTIFY.hour;
+  const h = Number(raw);
+  return Number.isInteger(h) && h >= 0 && h <= 23 ? h : DEFAULT_NOTIFY.hour;
 }
 
 // now: 한국 날짜가 getFullYear/getMonth/getDate로 나오는 Date (서버는 UTC+9로 옮겨서 넘김)

@@ -123,6 +123,23 @@ await t("만료된 구독(410)은 자동 삭제", async () => {
   ok(r.removed === 1 && s.db.t("push_subscriptions").length === 0 && s.db.t("notification_log").length === 0, JSON.stringify(r));
 });
 
+await t("알림 시간: 오전 8시로 정한 사용자는 21시 실행에서 건너뛰고, 8시 실행에서 처리", async () => {
+  const s = setup();
+  s.db.t("asset_app_profiles")[0].data.settings.notify = { hour: 8 };
+  const at21 = await (await s.call({ mode: "run" })).json();
+  ok(at21.hour === 21 && at21.due === 0 && s.pushes.length === 0 && !s.db.t("app_transactions").some((x) => x.id.startsWith("fx-")), JSON.stringify(at21));
+  const at8 = await (await s.call({ mode: "run", hour: 8 })).json();
+  ok(at8.due === 1 && at8.sent === 1 && at8.fixedAdded === 1, JSON.stringify(at8));
+});
+await t("점검(dry) all:true는 시각과 상관없이 모든 사용자, 이상한 hour 값은 무시", async () => {
+  const s = setup();
+  s.db.t("asset_app_profiles")[0].data.settings.notify = { hour: 8 };
+  const r = await (await s.call({ mode: "dry", all: true })).json();
+  ok(r.due === 1 && r.alerts > 0 && s.pushes.length === 0, JSON.stringify(r));
+  const bad = await (await s.call({ mode: "dry", hour: 99 })).json();
+  ok(bad.hour === 21 && bad.due === 0, JSON.stringify(bad));
+});
+
 await t("앱의 '테스트 알림': 로그인 사용자 기기로 발송, 비로그인 거부", async () => {
   const s = setup();
   const res = await s.call({ mode: "test" }, { authorization: "Bearer user-jwt" });
@@ -133,4 +150,4 @@ await t("앱의 '테스트 알림': 로그인 사용자 기기로 발송, 비로
 });
 
 if (failed) { console.log(`\n❌ ${failed}건 실패`); process.exit(1); }
-console.log("\n✅ 매일 21시 서버 작업 테스트 통과");
+console.log("\n✅ 매시 서버 작업(알림 시간별) 테스트 통과");

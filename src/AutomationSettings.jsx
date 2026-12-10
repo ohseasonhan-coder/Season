@@ -1,12 +1,14 @@
 // 설정 탭 — 앱을 닫아도 도는 자동화
-//  1) 휴대폰 알림: 매일 21시 서버가 판단해 보내는 알림 (예산·월말 결산·큰 지출·고정거래)
+//  1) 휴대폰 알림: 매일 정한 시각(기본 21시)에 서버가 판단해 보내는 알림 (예산·월말 결산·큰 지출·고정거래)
 //  2) 결제 문자 자동 입력: 아이폰 단축어가 문자를 서버로 보내면 거래로 추가
 //  3) "이번 달 얼마 썼어?" 단축어: 같은 토큰으로 이번 달 지출·예산 요약을 받아 Siri가 읽어줌
 //  4) "지출 기록" 단축어: 받아쓴 말("점심 9천원 현대카드")을 거래로 추가
 
 import React, { useEffect, useState } from "react";
 import { supabase, SUPABASE_URL, useToast } from "./seasonCore.jsx";
-import { notifyPrefs } from "./notifyRules.js";
+import { notifyPrefs, notifyHour, NOTIFY_HOURS } from "./notifyRules.js";
+
+const hourLabel = (h) => (h < 12 ? `오전 ${h}시` : h === 12 ? "낮 12시" : h < 18 ? `오후 ${h - 12}시` : `저녁 ${h - 12}시`);
 
 const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
 const isIOS = /iPhone|iPad|iPod/.test(ua) || (ua.includes("Macintosh") && typeof document !== "undefined" && "ontouchend" in document);
@@ -104,7 +106,7 @@ function NotificationCard({ data, update, session }) {
         <span className={`badge ${subscribed ? "badge-green" : "badge-muted"}`}>{subscribed ? "이 기기 알림 켜짐" : "꺼짐"}</span>
       </div>
       <p style={{ fontSize: 13, color: "var(--text2)", margin: "0 0 12px" }}>
-        앱을 닫아둬도 <b>매일 저녁 9시</b>에 서버가 확인해서, 알릴 내용이 있을 때만 하나로 묶어 보내드려요.
+        앱을 닫아둬도 <b>매일 {hourLabel(notifyHour(data.settings))}</b>에 서버가 확인해서, 알릴 내용이 있을 때만 하나로 묶어 보내드려요.
       </p>
 
       {needsHomeScreen ? (
@@ -128,6 +130,13 @@ function NotificationCard({ data, update, session }) {
 
       <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
         <Toggle checked={prefs.enabled} onChange={(v) => setPref("enabled", v)} label="알림 받기" hint="끄면 모든 휴대폰 알림이 멈춥니다" />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0 8px 22px", fontSize: 13, flexWrap: "wrap" }}>
+          <span>알림 받는 시간</span>
+          <select aria-label="알림 받는 시간" disabled={!prefs.enabled} value={notifyHour(data.settings)} onChange={(e) => setPref("hour", Number(e.target.value))} style={{ width: "auto", padding: "4px 8px" }}>
+            {NOTIFY_HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+          </select>
+          <span style={{ color: "var(--text3)", fontSize: 12 }}>고정거래 자동 추가도 이 시간에 함께 해요</span>
+        </div>
         <div style={{ paddingLeft: 22 }}>
           <Toggle disabled={!prefs.enabled} checked={prefs.budget} onChange={(v) => setPref("budget", v)} label="예산 초과·주의" hint="카테고리 예산의 80%, 100%에 도달하면 (달마다 1번씩)" />
           <Toggle disabled={!prefs.enabled} checked={prefs.monthly} onChange={(v) => setPref("monthly", v)} label="월말 결산" hint="매월 1일, 지난달 수입·지출·저축률" />
