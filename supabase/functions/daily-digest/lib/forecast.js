@@ -6,6 +6,7 @@
 //  - 예산 항목별로도 같은 방식으로 계산해 넘을 것 같은 항목을 알려줌
 // 외부 의존성 없음 — 앱(대시보드)과 서버(Siri 요약·매일 알림)가 같은 파일을 씀
 import { n, monthOf } from "./finance.js";
+import { ruleDoneInMonth } from "./recurring.js";
 
 const pad2 = (x) => String(x).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -46,8 +47,7 @@ export function projectMonthEnd(data, now, { bigAmount = 300000 } = {}) {
 
   // 이번 달 아직 안 나간 고정지출
   const rules = Array.isArray(data?.settings?.fixedTransactionRules) ? data.settings.fixedTransactionRules : [];
-  const doneRules = new Set(txs.filter((t) => t.fixedRuleId && monthOf(t.date) === month).map((t) => t.fixedRuleId));
-  const upcoming = rules.filter((r) => r && r.active !== false && r.type === "지출" && n(r.amount) > 0 && Math.min(28, Math.max(1, n(r.day) || 1)) > day && !doneRules.has(r.id))
+  const upcoming = rules.filter((r) => r && r.active !== false && r.type === "지출" && n(r.amount) > 0 && Math.min(28, Math.max(1, n(r.day) || 1)) > day && !ruleDoneInMonth(r, txs, month))
     .map((r) => ({ id: r.id, content: r.content || r.name || "고정지출", amount: n(r.amount), cat1: r.cat1 || "", day: Math.min(28, Math.max(1, n(r.day) || 1)) }));
   const upcomingFixed = upcoming.reduce((s, r) => s + r.amount, 0);
 

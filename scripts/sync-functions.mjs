@@ -5,8 +5,8 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 
 const MAP = {
-  "daily-digest": ["notifyRules.js", "fixedAuto.js", "webpush.js", "forecast.js", "finance.js"],
-  "sms-ingest": ["smsParser.js", "merchantRules.js", "finance.js", "monthSummary.js", "cancelMatch.js", "forecast.js", "voiceEntry.js"],
+  "daily-digest": ["notifyRules.js", "fixedAuto.js", "webpush.js", "forecast.js", "finance.js", "recurring.js", "merchantRules.js"],
+  "sms-ingest": ["smsParser.js", "merchantRules.js", "finance.js", "monthSummary.js", "cancelMatch.js", "forecast.js", "voiceEntry.js", "recurring.js"],
 };
 const check = process.argv.includes("--check");
 let bad = 0;

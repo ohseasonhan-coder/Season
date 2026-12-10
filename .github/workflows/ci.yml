@@ -54,6 +54,7 @@ jobs:
           node scripts/test-cancel-match.mjs
           node scripts/test-forecast.mjs
           node scripts/test-voice-entry.mjs
+          node scripts/test-recurring.mjs
           node scripts/test-sms-ingest.mjs
           node scripts/test-webpush.mjs
           node scripts/test-daily-digest.mjs

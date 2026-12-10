@@ -5,7 +5,9 @@
 //  - 아직 지정일이 안 된 이번 달 거래는 만들지 않음 (미래 날짜 거래 방지)
 //  - 거래 id를 "fx-<규칙id>-<YYYY-MM>"으로 고정 → 두 기기에서 동시에 생성해도 1건으로 합쳐짐
 //  - 규칙마다 마지막 생성 월(lastAutoMonth)을 기록 → 사용자가 지운 자동 거래는 다시 만들지 않음
-//  - 같은 달에 같은 내용의 거래가 이미 있으면(수동 입력·'해당 월 생성' 버튼) 건너뜀
+//  - 같은 달에 같은 내용의 거래가 이미 있으면(수동 입력·'해당 월 생성' 버튼·문자) 건너뜀
+//  - skipAuto 규칙(문자로 들어오는 정기결제)은 만들지 않음 — 기록·예상 지출에만 사용
+import { ruleDoneInMonth } from "./recurring.js";
 
 export const MAX_BACKFILL_MONTHS = 3;
 
@@ -52,7 +54,7 @@ export function applyFixedAutoGeneration(data, now = new Date()) {
   let rulesChanged = false;
 
   const nextRules = rules.map((r) => {
-    if (!r || r.active === false || !r.id) return r;
+    if (!r || r.active === false || !r.id || r.skipAuto) return r;
     const day = ruleDay(r);
     const last = /^\d{4}-\d{2}$/.test(r.lastAutoMonth || "") ? r.lastAutoMonth : monthAdd(thisMonth, -1);
     let start = monthAdd(last, 1);
@@ -64,8 +66,7 @@ export function applyFixedAutoGeneration(data, now = new Date()) {
       if (m === thisMonth && day > today) break;          // 이번 달 지정일 전
       const date = `${m}-${pad2(day)}`;
       const id = fixedTxId(r.id, m);
-      const exists = ids.has(id) || txs.some((t) =>
-        (t.fixedRuleId === r.id && String(t.date || "").slice(0, 7) === m) ||
+      const exists = ids.has(id) || ruleDoneInMonth(r, txs, m) || txs.some((t) =>
         (t.date === date && t.type === r.type && num(t.amount) === num(r.amount) && String(t.content || "").trim() === contentOf(r)));
       if (!exists) {
         const tx = {

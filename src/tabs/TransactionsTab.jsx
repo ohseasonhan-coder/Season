@@ -4,7 +4,8 @@ import { learnFromTransaction, applyToPendingSameMerchant } from "../merchantRul
 import { bulkUpdate, bulkDelete } from "../bulkEdit.js";
 import { settleIncoming } from "../cancelMatch.js";
 import React, { useState, useMemo, useRef, useEffect } from "react";
-import { initialLastAutoMonth } from "../fixedAuto.js";
+import { initialLastAutoMonth, fixedTxId } from "../fixedAuto.js";
+import { ruleDoneInMonth } from "../recurring.js";
 import {
   Field,
   InfoTooltip,
@@ -522,19 +523,14 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
     const month=autoFillMonth||thisMonthISO();
     const active=fixedRules.filter(r=>r.active!==false);
     if(!active.length) return showToast('등록된 고정거래가 없습니다.', 'warn');
-    let added=0,skipped=0;
-    update(d=>{
-      const current=[...d.transactions];
-      active.forEach(r=>{
-        const date=`${month}-${String(clamp(n(r.day)||1,1,28)).padStart(2,"0")}`;
-        const exists=current.some(t=>t.date===date&&t.type===r.type&&n(t.amount)===n(r.amount)&&String(t.content||"").trim()===String(r.content||r.name||"").trim());
-        if(exists){skipped++;return;}
-        current.push({id:uid(),date,type:r.type,cat1:r.cat1,cat2:r.cat2,amount:n(r.amount),inAccount:r.inAccount||"",outAccount:r.outAccount||"",content:r.content||r.name,memo:r.memo||""});
-        added++;
-      });
-      return {...d,transactions:current};
+    // 이미 있는 거래(자동 생성·문자·직접 입력)는 건너뜀. 건수는 화면의 현재 데이터로 미리 계산
+    const plan=(txs)=>active.filter(r=>{
+      const date=`${month}-${String(clamp(n(r.day)||1,1,28)).padStart(2,"0")}`;
+      return !(ruleDoneInMonth(r,txs,month)||txs.some(t=>t.date===date&&t.type===r.type&&n(t.amount)===n(r.amount)&&String(t.content||"").trim()===String(r.content||r.name||"").trim()));
     });
-    showToast(`${month} 고정거래 생성 완료추가: ${added}건 / 중복 제외: ${skipped}건`);
+    const added=plan(data.transactions||[]).length, skipped=active.length-added;
+    update(d=>({...d,transactions:[...d.transactions,...plan(d.transactions).map(r=>({id:fixedTxId(r.id,month),date:`${month}-${String(clamp(n(r.day)||1,1,28)).padStart(2,"0")}`,type:r.type,cat1:r.cat1,cat2:r.cat2,amount:n(r.amount),inAccount:r.inAccount||"",outAccount:r.outAccount||"",content:r.content||r.name,memo:r.memo||"",fixedRuleId:r.id}))]}));
+    showToast(`${month} 고정거래 생성 완료 · 추가 ${added}건 / 이미 있음 ${skipped}건`);
   };
 
   const save=()=>{
@@ -773,7 +769,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
             <span><b>매월 자동 생성</b> <span style={{color:"var(--text3)"}}>— 지정일이 지나면 앱을 열 때 자동으로 추가 (놓친 달은 최근 3개월까지)</span></span>
           </label>
           <div style={{marginTop:14}}>
-            {fixedRules.length?fixedRules.map(r=><div key={r.id} className="stat-row"><span>{String(r.day).padStart(2,"0")}일 · {r.name}{r.lastAutoMonth&&<span style={{fontSize:11,color:"var(--text3)",marginLeft:6}}>마지막 생성 {r.lastAutoMonth}</span>}</span><span className="row"><span className="stat-value">{fmt(r.amount)}원</span><button className="btn btn-sm btn-danger" onClick={()=>deleteFixedRule(r.id)}>삭제</button></span></div>):<div className="empty">월급, 보험료, 통신비처럼 반복되는 거래를 고정거래로 등록하세요.</div>}
+            {fixedRules.length?fixedRules.map(r=><div key={r.id} className="stat-row"><span>{String(r.day).padStart(2,"0")}일 · {r.name}{r.skipAuto?<span style={{fontSize:11,color:"var(--text3)",marginLeft:6}}>문자로 기록 · 자동 생성 안 함</span>:r.lastAutoMonth&&<span style={{fontSize:11,color:"var(--text3)",marginLeft:6}}>마지막 생성 {r.lastAutoMonth}</span>}</span><span className="row"><span className="stat-value">{fmt(r.amount)}원</span><button className="btn btn-sm btn-danger" onClick={()=>deleteFixedRule(r.id)}>삭제</button></span></div>):<div className="empty">월급, 보험료, 통신비처럼 반복되는 거래를 고정거래로 등록하세요.</div>}
           </div>
         </div>
       </div>

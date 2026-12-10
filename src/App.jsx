@@ -30,6 +30,7 @@ import AutomationRunner from "./AutomationRunner.jsx";
 import AutomationSettings from "./AutomationSettings.jsx";
 import ReviewInbox from "./ReviewInbox.jsx";
 import ForecastCard from "./ForecastCard.jsx";
+import RecurringCard from "./RecurringCard.jsx";
 import { calcDashboard, calcBudgetAnalysis, calcMonthlySeries, calcFinancialAnalysis, calcTaxAnalysis, calcEventAnalysis, calcFutureSim } from "./finance.js";
 
 // 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
@@ -669,6 +670,7 @@ export default function App() {
             <Suspense fallback={<TabLoading/>}>
             {tab==="dashboard"&&<ReviewInbox data={data} update={update}/>}
             {tab==="dashboard"&&<ForecastCard data={data}/>}
+            {tab==="dashboard"&&<RecurringCard data={data} update={update}/>}
             {tab==="dashboard"&&<DashboardTab data={data} update={update} dashboard={dashboard} dashboardDetail={dashboardDetail} dashboardChartData={dashboardChartData} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} monthlySeries={monthlySeries} eventAnalysis={eventAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim} anomalyAlerts={anomalyAlerts}/>}
             {tab==="goals"&&<GoalFundingTab data={data} update={update} dashboard={dashboard} dashboardDetail={dashboardDetail} futureSim={futureSim}/>}
             {tab==="cfo"&&<CFOCenterTab data={data} dashboard={dashboard} dashboardDetail={dashboardDetail} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim}/>}
