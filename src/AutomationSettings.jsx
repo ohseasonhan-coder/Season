@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from "react";
 import { supabase, SUPABASE_URL, useToast } from "./seasonCore.jsx";
 import { notifyPrefs, notifyHour, NOTIFY_HOURS } from "./notifyRules.js";
+import { notifySetupChanged } from "./SetupChecklist.jsx";
 
 const hourLabel = (h) => (h < 12 ? `오전 ${h}시` : h === 12 ? "낮 12시" : h < 18 ? `오후 ${h - 12}시` : `저녁 ${h - 12}시`);
 
@@ -66,7 +67,7 @@ function NotificationCard({ data, update, session }) {
       const j = sub.toJSON();
       const { error: e2 } = await supabase.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_user_agent: ua.slice(0, 300) });
       if (e2) throw new Error("구독 저장 실패: " + e2.message);
-      setSubscribed(true);
+      setSubscribed(true); notifySetupChanged();
       showToast?.("이 기기에서 알림을 켰습니다. '테스트 알림'으로 확인해보세요.", "success");
     } catch (e) {
       const m = String(e?.message || e);
@@ -84,7 +85,7 @@ function NotificationCard({ data, update, session }) {
       const reg = await navigator.serviceWorker.getRegistration("/");
       const sub = reg && (await reg.pushManager.getSubscription());
       if (sub) { await supabase?.rpc("delete_push_subscription", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
-      setSubscribed(false);
+      setSubscribed(false); notifySetupChanged();
       showToast?.("이 기기의 알림을 껐습니다.", "info");
     } catch (e) { setMsg(e.message || String(e)); } finally { setBusy(false); }
   };
@@ -100,7 +101,7 @@ function NotificationCard({ data, update, session }) {
 
   const needsHomeScreen = isIOS && !isStandalone();
   return (
-    <div className="card">
+    <div className="card" id="setup-notify">
       <div className="card-title">
         <h3>📱 휴대폰 알림</h3>
         <span className={`badge ${subscribed ? "badge-green" : "badge-muted"}`}>{subscribed ? "이 기기 알림 켜짐" : "꺼짐"}</span>
@@ -171,19 +172,19 @@ function SmsShortcutCard({ session }) {
     try {
       const { data, error } = await supabase.rpc("create_sms_token");
       if (error) throw error;
-      setToken(data); await refresh();
+      setToken(data); await refresh(); notifySetupChanged();
     } catch (e) { showToast?.("토큰 발급 실패: " + (e.message || e), "error"); } finally { setBusy(false); }
   };
   const revoke = async () => {
     if (!window.confirm("연동을 끊으면 단축어로 보낸 문자가 더 이상 추가되지 않습니다. 끊을까요?")) return;
-    await supabase.rpc("revoke_sms_token"); setToken(""); await refresh();
+    await supabase.rpc("revoke_sms_token"); setToken(""); await refresh(); notifySetupChanged();
     showToast?.("문자 연동을 끊었습니다.", "info");
   };
   const copy = async (text, label) => { try { await navigator.clipboard.writeText(text); showToast?.(`${label}를 복사했습니다.`, "success"); } catch { showToast?.("복사에 실패했습니다. 길게 눌러 직접 복사하세요.", "warn"); } };
   const fmtT = (t) => (t ? String(t).slice(0, 16).replace("T", " ") : "-");
 
   return (
-    <div className="card">
+    <div className="card" id="setup-sms">
       <div className="card-title">
         <h3>💬 결제 문자 자동 입력 (아이폰 단축어)</h3>
         <span className={`badge ${status ? "badge-green" : "badge-muted"}`}>{status ? "연동됨" : "미연동"}</span>

@@ -2282,7 +2282,13 @@ function TermTip({ term, children }) {
   );
 }
 
-function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose, initialMode="split", initialType="지출" }) {
+function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose, initialMode="normal", initialType="지출" }) {
+  // Esc로 닫기
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const EMPTY = { id:"", date:todayISO(), type:"지출", cat1:"", cat2:"", amount:"", inAccount:"", outAccount:"", content:"", memo:"" };
   const DEFAULT_SPLIT = {
     date: todayISO(), totalAmount: 2000000,
@@ -2299,7 +2305,7 @@ function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose,
 
   const initialCat1 = Object.keys(data.categories?.[initialType || "지출"] || {})[0] || "";
   const initialCat2 = ((data.categories?.[initialType || "지출"] || {})[initialCat1] || [""])[0] || "";
-  const [mode, setMode] = useState(initialMode || "split");
+  const [mode, setMode] = useState(initialMode || "normal");
   const [form, setForm] = useState({ ...EMPTY, type: initialType || "지출", cat1: initialCat1, cat2: initialCat2 });
   const [split, setSplit] = useState(DEFAULT_SPLIT);
   const [pendingRows, setPendingRows] = useState([]);
@@ -2412,11 +2418,11 @@ function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose,
   return (
     <>
       <div className="qa-overlay" onClick={onClose}/>
-      <div className="qa-sheet" onClick={e=>e.stopPropagation()}>
+      <div className="qa-sheet" role="dialog" aria-modal="true" aria-labelledby="qa-title" onClick={e=>e.stopPropagation()}>
         <div className="qa-handle"/>
         <div className="qa-header">
-          <span className="qa-title">간편 입력 v2</span>
-          <button className="qa-close" onClick={onClose}>✕</button>
+          <span className="qa-title" id="qa-title">빠른 입력</span>
+          <button className="qa-close" onClick={onClose} aria-label="닫기">✕</button>
         </div>
         <div className="qa-body">
           <div className="qa-template-section">
@@ -2436,8 +2442,8 @@ function QuickAddModal({ data, update, accountNamesIn, accountNamesOut, onClose,
             </div>
           )}
           <div className="qa-mode-row">
-            <button className={`qa-mode-btn ${mode === "split" ? "active" : ""}`} onClick={()=>setMode("split")}>🧩 분배입력</button>
             <button className={`qa-mode-btn ${mode === "normal" ? "active" : ""}`} onClick={()=>setMode("normal")}>✍️ 일반거래</button>
+            <button className={`qa-mode-btn ${mode === "split" ? "active" : ""}`} onClick={()=>setMode("split")}>🧩 저축 나눠 넣기</button>
             <button className={`qa-mode-btn ${mode === "guide" ? "active" : ""}`} onClick={()=>setMode("guide")}>🛡️ 검증안내</button>
           </div>
 

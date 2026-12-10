@@ -238,6 +238,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
 
   const EMPTY={id:"",date:todayISO(),type:"지출",cat1:"",cat2:"",amount:"",inAccount:"",outAccount:"",content:"",memo:""};
   const [form,setForm]=useState(EMPTY);
+  const [triedSave,setTriedSave]=useState(false);   // 저장을 한 번 눌러 본 뒤에만 빨간 표시 (처음부터 오류처럼 보이지 않게)
   const [showForm,setShowForm]=useState(true);
   const [showImport,setShowImport]=useState(false);
 
@@ -535,7 +536,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
   };
 
   const save=()=>{
-    if(!canSave) return showToast(validationMessages.filter(x=>x.level === 'danger').map(x=>x.title).join(' · '), 'warn');
+    if(!canSave) { setTriedSave(true); setTimeout(()=>document.querySelector(".form-grid .field-has-error")?.scrollIntoView({block:"center",behavior:"smooth"}),50); return showToast(validationMessages.filter(x=>x.level === 'danger').map(x=>x.title).join(' · '), 'warn'); }
     if(duplicateCandidates.length>0) {
       // 중복 감지 - 경고 토스트로 알림, 사용자가 다시 저장 버튼 누르면 통과
       if(!form.__duplicateConfirmed) {
@@ -577,7 +578,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
       return {...d,settings,transactions:list};
     });
     if(sameMerchantUpdated>0) setTimeout(()=>showToast(`같은 가게 거래 ${sameMerchantUpdated}건에도 같은 분류를 적용했어요`,"success"),100);
-    setForm(EMPTY);
+    setForm(EMPTY); setTriedSave(false);
   };
   const remove=(id)=>update(d=>({...d,transactions:d.transactions.filter(t=>t.id!==id)}));
   const edit=(t)=>{setForm({...t});setShowForm(true);};
@@ -654,35 +655,35 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
         {showForm&&(
           <>
             <div className="form-grid">
-              <Field label="날짜" error={fieldAlerts.errors.date}>
+              <Field label="날짜" error={(triedSave?fieldAlerts.errors:{}).date}>
                 <input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/>
                 <FieldHint hint={fieldExamples.date}/>
               </Field>
-              <Field label="구분" error={fieldAlerts.errors.type}>
+              <Field label="구분" error={(triedSave?fieldAlerts.errors:{}).type}>
                 <select value={form.type} onChange={e=>setForm({...form,type:e.target.value,cat1:"",cat2:""})}><option>수입</option><option>지출</option><option>자산이동</option></select>
                 <FieldHint hint={fieldExamples.type}/>
               </Field>
-              <Field label="대분류" error={fieldAlerts.errors.cat1}>
+              <Field label="대분류" error={(triedSave?fieldAlerts.errors:{}).cat1}>
                 <select value={form.cat1} onChange={e=>setForm({...form,cat1:e.target.value,cat2:""})}><option value="">선택</option>{cat1Opts.map(x=><option key={x}>{x}</option>)}</select>
                 <SuggestionChips items={smartSuggestions.cat1} onPick={(v)=>setForm({...form,cat1:v,cat2:""})}/>
                 <FieldHint hint={fieldExamples.cat1}/>
               </Field>
-              <Field label="소분류" error={fieldAlerts.errors.cat2}>
+              <Field label="소분류" error={(triedSave?fieldAlerts.errors:{}).cat2}>
                 <select value={form.cat2} onChange={e=>setForm({...form,cat2:e.target.value})}><option value="">선택</option>{cat2Opts.map(x=><option key={x}>{x}</option>)}</select>
                 <SuggestionChips items={smartSuggestions.cat2} onPick={(v)=>setForm({...form,cat2:v})}/>
                 <FieldHint hint={fieldExamples.cat2}/>
               </Field>
-              <Field label="금액" error={fieldAlerts.errors.amount}>
+              <Field label="금액" error={(triedSave?fieldAlerts.errors:{}).amount}>
                 <input value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})} placeholder="0"/>
                 <SuggestionChips items={smartSuggestions.amount} onPick={(v)=>setForm({...form,amount:v})} formatter={(v)=>`${fmt(v)}원`}/>
                 <FieldHint hint={fieldExamples.amount}/>
               </Field>
-              <Field label="입금계좌" error={fieldAlerts.errors.inAccount}>
+              <Field label="입금계좌" error={(triedSave?fieldAlerts.errors:{}).inAccount}>
                 <select value={form.inAccount} onChange={e=>setForm({...form,inAccount:e.target.value})}><option value="">선택</option>{accountNamesIn.map(x=><option key={x}>{x}</option>)}</select>
                 <SuggestionChips items={smartSuggestions.inAccount} onPick={(v)=>setForm({...form,inAccount:v})}/>
                 <FieldHint hint={fieldExamples.inAccount}/>
               </Field>
-              <Field label="출금계좌" error={fieldAlerts.errors.outAccount} warn={fieldAlerts.warns.outAccount}>
+              <Field label="출금계좌" error={(triedSave?fieldAlerts.errors:{}).outAccount} warn={fieldAlerts.warns.outAccount}>
                 <select value={form.outAccount} onChange={e=>setForm({...form,outAccount:e.target.value})}><option value="">선택</option>{accountNamesOut.map(x=><option key={x}>{x}</option>)}</select>
                 <SuggestionChips items={smartSuggestions.outAccount} onPick={(v)=>setForm({...form,outAccount:v})}/>
                 <FieldHint hint={fieldExamples.outAccount}/>
@@ -693,7 +694,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
                   {[2,3,4,5,6,7,8,9,10,11,12,18,24,36].map(m=><option key={m} value={m}>{m}개월</option>)}
                 </select>
               </Field>}
-              <Field label="내용" error={fieldAlerts.errors.content} warn={fieldAlerts.warns.content}>
+              <Field label="내용" error={(triedSave?fieldAlerts.errors:{}).content} warn={fieldAlerts.warns.content}>
                 <input value={form.content} onChange={e=>setForm({...form,content:e.target.value})} placeholder="내용 입력"/>
                 <SuggestionChips items={smartSuggestions.content} onPick={(v)=>setForm({...form,content:v})}/>
                 <FieldHint hint={fieldExamples.content}/>
@@ -743,7 +744,7 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
             )}
 
             <div className="form-actions">
-              <button className="btn btn-primary" onClick={save} disabled={!canSave}>{form.id?"수정 저장":"거래 저장"}</button>
+              <button className="btn btn-primary" onClick={save}>{form.id?"수정 저장":"거래 저장"}</button>
               <button className="btn btn-ghost" onClick={()=>setForm(EMPTY)}>초기화</button>
               <button className="btn btn-success" onClick={saveTemplate}>현재 입력값 템플릿 저장</button>
               <button className="btn btn-ghost" onClick={addFixedRuleFromForm}>고정거래 등록</button>

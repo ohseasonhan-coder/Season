@@ -128,12 +128,8 @@ const DEFAULT_BUDGETS = [
   { id:uid(), cat1:"취미여행", budget:400000, targetWeight:0.08 },
   { id:uid(), cat1:"기타지출", budget:200000, targetWeight:0.04 },
 ];
-const DEFAULT_EVENTS = [
-  { id:uid(), name:"👶 출산", yearsFromNow:1, amountNeeded:5000000, currentPrepared:1000000, priority:"높음" },
-  { id:uid(), name:"🚼 육아 첫해", yearsFromNow:1, amountNeeded:6000000, currentPrepared:500000, priority:"높음" },
-  { id:uid(), name:"🏖️ 가족여행", yearsFromNow:2, amountNeeded:3000000, currentPrepared:500000, priority:"중간" },
-  { id:uid(), name:"🚗 차량 교체", yearsFromNow:4, amountNeeded:25000000, currentPrepared:8000000, priority:"높음" },
-];
+// 새 사용자에게 남의 목표(출산·육아 등)가 보이지 않도록 비워 둠 — 목표는 '계획·분석 → 큰 지출 계획'에서 직접 추가
+const DEFAULT_EVENTS = [];
 const DEFAULT_ACCOUNTS = [
   { id:uid(), name:"우리은행(급여)", type:"은행", institution:"우리은행", currency:"KRW", owner:"본인", active:true, defaultIn:true, note:"" },
   { id:uid(), name:"카카오뱅크", type:"은행", institution:"카카오뱅크", currency:"KRW", owner:"본인", active:true, defaultIn:false, note:"" },
@@ -181,7 +177,7 @@ function migrateData(d) {
   x.assets = Array.isArray(d.assets) ? d.assets.map((r) => ({ includeInEmergency:false, category:r.kind==="부채"?"부채":"기타", ...r })) : DEFAULT_ASSETS;
   x.portfolio = Array.isArray(d.portfolio) ? d.portfolio.map((p) => ({ riskSigma:0.22, assetClass:"기타", ...p })) : DEFAULT_PORTFOLIO;
   x.budgets = Array.isArray(d.budgets) && d.budgets.length ? d.budgets : DEFAULT_BUDGETS;
-  x.events = Array.isArray(d.events) && d.events.length ? d.events : DEFAULT_EVENTS;
+  x.events = Array.isArray(d.events) ? d.events : DEFAULT_EVENTS;
   x.settings = { ...DEFAULT_SETTINGS, ...(d.settings||{}) };
   // 추가 연금 필드 보정: 과거 버전의 보훈연금 필드가 있으면 새 필드로 안전하게 이전
   if (d.settings) {
@@ -1242,13 +1238,23 @@ function InfoTooltip({ label, message, tone="info" }) {
 
 function Field({ label, error, warn, children }) {
   const msg = error || warn;
+  const autoId = React.useId();
+  // 첫 입력칸에 id를 붙여 라벨과 연결 (화면 읽기 프로그램·라벨 눌러서 포커스)
+  let linkedId = null;
+  const kids = React.Children.map(children, (child) => {
+    if (!linkedId && React.isValidElement(child) && ["input", "select", "textarea"].includes(child.type)) {
+      linkedId = child.props.id || autoId;
+      return React.cloneElement(child, { id: linkedId, "aria-invalid": error ? true : undefined });
+    }
+    return child;
+  });
   return (
     <div className={`field ${error?"field-has-error":warn?"field-has-warn":""}`}>
-      <label className="field-label-with-alert">
+      <label className="field-label-with-alert" htmlFor={linkedId || undefined}>
         <span>{label}</span>
         {msg && <ValidationMark message={msg} tone={error?"danger":"warn"}/>}
       </label>
-      {children}
+      {kids}
     </div>
   );
 }

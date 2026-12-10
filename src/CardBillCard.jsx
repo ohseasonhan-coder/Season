@@ -23,7 +23,12 @@ function DaySelect({ value, onChange, label, allowNone }) {
 }
 
 export default function CardBillCard({ data, update }) {
-  const r = useMemo(() => previewCardBills(data, new Date()), [data.transactions, data.accounts]);
+  const r0 = useMemo(() => previewCardBills(data, new Date()), [data.transactions, data.accounts]);
+  // 아직 한 번도 쓰지 않은 카드는 결제일을 묻지 않음 (시작 체크리스트에서 안내)
+  const r = useMemo(() => {
+    const used = new Set((data.transactions || []).filter((t) => t.type === "지출").map((t) => t.outAccount));
+    return { ...r0, needSetup: r0.needSetup.filter((name) => used.has(name)) };
+  }, [r0, data.transactions]);
   const [open, setOpen] = useState(null);
   const [edit, setEdit] = useState(null);
   const inst = useMemo(() => listInstallments(data, new Date()), [data.transactions, data.accounts]);

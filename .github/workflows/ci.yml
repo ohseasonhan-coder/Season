@@ -40,8 +40,10 @@ jobs:
       - name: 돈 계산 테스트 (세금·절세·은퇴·예산)
         run: node scripts/test-finance.mjs
 
-      - name: 편의 기능 테스트 (자주 쓰는 거래·일괄 수정)
-        run: node scripts/test-convenience.mjs
+      - name: 편의 기능 테스트 (자주 쓰는 거래·일괄 수정·시작 체크리스트·메뉴)
+        run: |
+          node scripts/test-convenience.mjs
+          node scripts/test-setup-nav.mjs
 
       - name: 고정거래 자동 생성 테스트 (UTC·한국 시간)
         run: |
@@ -92,7 +94,7 @@ jobs:
       - name: 스모크 테스트 (모든 탭·다운로드·모바일)
         run: node scripts/smoke-test.mjs
 
-      - name: 화면 클릭 시험 (정기결제·카드값·할부·알림 시간·가족 공유)
+      - name: 화면 클릭 시험 (홈·시작 설정·정기결제·카드값·할부·알림 시간·가족 공유)
         run: |
           VITE_SUPABASE_URL=https://hhtestfake.supabase.co VITE_SUPABASE_ANON_KEY=uitest npx vite build --outDir dist-uitest
           npx vite preview --outDir dist-uitest --port 4174 &

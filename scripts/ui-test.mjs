@@ -70,6 +70,12 @@ async function newPage({ mobile = false, seed, fake, url = BASE_URL, initExtra =
   await wait(pg, 1000);
   return { ctx, pg, errs };
 }
+// 메뉴 이동: 묶음(사이드바) → 하위 화면(위쪽 탭)
+async function goTab(pg, group, sub) {
+  await pg.click(`button.nav-item[aria-label='${group}']`, { timeout: 5000 });
+  if (sub) await pg.click(`button.subtab[aria-label='${sub}']`, { timeout: 5000 });
+  await wait(pg, 800);
+}
 const stored = (pg) => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 
 // ─────────────────────────────── 정기결제 찾기
@@ -158,7 +164,7 @@ async function installments() {
   check("할부: 3줄", (await box.locator(".installment-row").count()) === 3);
   const sofa = (await box.locator(".installment-row", { hasText: "소파" }).innerText()).replace(/\n/g, " ");
   check("할부: 소파 6개월·남은 금액", sofa.includes("6개월") && sofa.includes("남은 600,000원"), sofa);
-  await pg.click("button.nav-item[aria-label='거래내역']", { timeout: 5000 }); await wait(pg, 800);
+  await goTab(pg, "거래·가계부", "거래내역");
   await pg.locator("table tbody tr", { hasText: "소파" }).getByRole("button", { name: "수정" }).click(); await wait(pg, 500);
   const sel = pg.getByLabel("할부 개월");
   check("할부: 수정 시 할부 칸 = 6개월", (await sel.count()) === 1 && (await sel.inputValue()) === "6");
@@ -167,7 +173,7 @@ async function installments() {
   check("할부: 일시불로 저장", (await stored(pg)).transactions.find((t) => t.id === "sofa")?.installmentMonths === 1);
   await pg.locator("table tbody tr", { hasText: "TV" }).getByRole("button", { name: "수정" }).click(); await wait(pg, 500);
   check("할부: 메모의 3개월 할부가 칸에 반영", (await pg.getByLabel("할부 개월").inputValue()) === "3");
-  await pg.click("button.nav-item[aria-label='대시보드']", { timeout: 5000 }); await wait(pg, 800);
+  await goTab(pg, "홈");
   check("할부: 일시불로 바꾸면 목록에서 빠짐", (await pg.locator(".installment-box").innerText()).includes("진행 중인 할부 2건"));
   check("할부: 화면 오류 없음", !errs.length, errs);
   await ctx.close();
@@ -176,7 +182,7 @@ async function installments() {
 // ─────────────────────────────── 알림 시간
 async function notifyHour() {
   const { ctx, pg, errs } = await newPage({ seed: { accounts: [], transactions: [], settings: {} } });
-  await pg.click("button.nav-item[aria-label='설정']"); await wait(pg, 1000);
+  await goTab(pg, "자동화", "알림·문자 연동");
   const sel = pg.getByLabel("알림 받는 시간");
   check("알림 시간: 기본 저녁 9시", (await sel.count()) === 1 && (await sel.inputValue()) === "21");
   check("알림 시간: 설명 저녁 9시", (await pg.innerText("body")).includes("매일 저녁 9시에"));
@@ -255,7 +261,7 @@ const openAs = (fake, email, opts = {}) =>
 async function householdOwner() {
   const fake = new FakeSupabase({ uid: O, members: [memberRow()], invites: [{ code_hash: "h1", perms: ADD_PERMS, member_label: "엄마", expires_at: "2026-12-17T00:00:00Z", used_by: null }] });
   const { ctx, pg, errs } = await openAs(fake, "owner@test");
-  await pg.click("button.nav-item[aria-label='설정']"); await wait(pg, 1200);
+  await goTab(pg, "설정", "기본 설정"); await wait(pg, 400);
   const card = pg.locator(".household-card");
   const txt = await card.innerText();
   check("가족(대표): 아내와 권한 설명", txt.includes("아내") && txt.includes("보기 + 입력"), txt.slice(0, 300));
@@ -350,7 +356,58 @@ async function householdJoin() {
   await ctx.close();
 }
 
-const SUITES = { recurring, cardBill, installments, notifyHour, householdOwner, householdMember, householdSummary, householdJoin };
+
+// ─────────────────────────────── 홈·시작 체크리스트·입력 칸 안내
+async function home() {
+  const { ctx, pg, errs } = await newPage({ seed: { accounts: [{ id: "c1", name: "현대카드", type: "카드", active: true }, { id: "b1", name: "국민통장", type: "은행", active: true }], transactions: [], settings: {} } });
+  const setup = pg.locator(".setup-card");
+  check("홈: 새 사용자에게 시작 설정 표시", (await setup.count()) === 1 && (await setup.innerText()).includes("6개 중 0개 완료"));
+  check("홈: 새 사용자에게 재무 점수·분석을 바로 보여주지 않음", (await pg.locator("#home-detail-body").count()) === 0);
+  check("홈: 남의 목표(출산 등)가 없음", !(await pg.innerText("body")).includes("출산"));
+  check("홈: 안 쓴 카드는 결제일을 따로 묻지 않음", (await pg.locator(".cardbill-setup").count()) === 0);
+  const h = await pg.evaluate(() => document.documentElement.scrollHeight);
+  check("홈: 첫 화면 길이 화면 3장 이하", h <= 3000, `${h}px`);
+  await setup.locator("[data-step='cards']").getByRole("button").click(); await wait(pg, 1000);
+  check("체크리스트: 카드 결제일 → 계좌·카드 화면", (await pg.locator("button.subtab.active").innerText()).includes("계좌·카드"));
+  await goTab(pg, "거래·가계부", "예산");
+  await goTab(pg, "홈");
+  check("체크리스트: 예산 화면을 열면 '예산 확인' 완료", (await pg.locator(".setup-card [data-step='budget']").getAttribute("class")).includes("done"));
+  await pg.locator(".setup-card [data-step='firstTx']").getByRole("button").click(); await wait(pg, 600);
+  const qa = pg.locator(".qa-sheet[role='dialog']");
+  check("체크리스트: 첫 거래 → 빠른 입력 창(일반거래)", (await qa.count()) === 1 && (await qa.locator(".qa-mode-btn.active").innerText()).includes("일반거래"));
+  await pg.keyboard.press("Escape"); await wait(pg, 300);
+  await pg.goto(BASE_URL, { waitUntil: "networkidle" }); await wait(pg, 600);
+  await goTab(pg, "거래·가계부", "거래내역");
+  check("입력 칸: 처음에는 빨간 오류 표시 없음", (await pg.locator(".form-grid .field-has-error").count()) === 0);
+  check("입력 칸: 라벨과 입력칸 연결(금액)", (await pg.getByLabel("금액", { exact: true }).count()) >= 1);
+  await pg.getByRole("button", { name: "거래 저장", exact: true }).click(); await wait(pg, 400);
+  check("입력 칸: 저장을 누르면 빠진 칸 표시", (await pg.locator(".form-grid .field-has-error").count()) >= 1);
+  check("홈·입력: 화면 오류 없음", !errs.length, errs);
+  await ctx.close();
+
+  // 거래가 있으면: 요약·최근 거래·예산 막대, '나중에 할게요'로 체크리스트 접기
+  const txs = [
+    { id: "h1", date: "2026-12-09", type: "지출", cat1: "식비", cat2: "외식", amount: 30000, outAccount: "국민통장", content: "저녁" },
+    { id: "h2", date: "2026-12-10", type: "지출", cat1: "식비", cat2: "외식", amount: 12000, outAccount: "국민통장", content: "점심" },
+    { id: "h3", date: "2026-11-05", type: "지출", cat1: "식비", cat2: "외식", amount: 100000, outAccount: "국민통장", content: "회식" },
+    { id: "h4", date: "2026-12-01", type: "수입", cat1: "근로소득", cat2: "월급", amount: 3000000, inAccount: "국민통장", content: "월급" },
+  ];
+  const p2 = await newPage({ seed: { accounts: [{ id: "b1", name: "국민통장", type: "은행", active: true }], transactions: txs, budgets: [{ id: "bg", cat1: "식비", budget: 100000 }], settings: {} } });
+  const sum = await p2.pg.locator(".home-summary").innerText();
+  check("홈: 이번 달 지출 42,000원", sum.includes("42,000"), sum);
+  check("홈: 오늘 12,000원·수입 3,000,000원", sum.includes("12,000원") && sum.includes("3,000,000원"), sum);
+  check("홈: 지난달 이맘때 비교", sum.includes("지난달 이맘때보다 58,000원 덜 썼어요"), sum);
+  check("홈: 예산 남은 금액", sum.includes("58,000원 남음"), sum);
+  check("홈: 최근 거래 4건", (await p2.pg.locator(".home-recent-list li").count()) === 4);
+  await p2.pg.getByRole("button", { name: "나중에 할게요" }).click(); await wait(p2.pg, 400);
+  check("홈: '나중에 할게요'로 체크리스트 숨김", (await p2.pg.locator(".setup-card").count()) === 0);
+  await goTab(p2.pg, "설정", "기본 설정");
+  check("설정: 체크리스트는 설정에서 계속 보임", (await p2.pg.locator(".setup-card").count()) === 1);
+  check("홈(거래 있음): 화면 오류 없음", !p2.errs.length, p2.errs);
+  await p2.ctx.close();
+}
+
+const SUITES = { home, recurring, cardBill, installments, notifyHour, householdOwner, householdMember, householdSummary, householdJoin };
 for (const [name, fn] of Object.entries(SUITES)) {
   if (ONLY.length && !ONLY.some((o) => name.toLowerCase().startsWith(o.toLowerCase()))) continue;
   const before = results.length;

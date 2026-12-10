@@ -21,8 +21,6 @@ import {
   normalizeCurrency,
   buildCalculationAudit,
   Step2MddRiskPanel,
-  NAV,
-  PAGE_TITLES,
   STYLES,
 } from "./modules/index.js";
 import { pull as pullCloud, push as pushCloud, makeBaseStore } from "./cloudSync.js";
@@ -36,6 +34,10 @@ import HouseholdSettings from "./HouseholdSettings.jsx";
 import { useHousehold } from "./useHousehold.js";
 import JoinBanner from "./JoinBanner.jsx";
 import { normalizeInviteCode } from "./household.js";
+import { TAB_INFO, GROUPS, ALL_TABS, groupOf, pageTitle, lastTabOf, rememberTab } from "./navigation.js";
+import HomeTab from "./HomeTab.jsx";
+import SetupChecklist, { useSetupStatus } from "./SetupChecklist.jsx";
+import { snoozeUntil } from "./setupChecklist.js";
 import { calcDashboard, calcBudgetAnalysis, calcMonthlySeries, calcFinancialAnalysis, calcTaxAnalysis, calcEventAnalysis, calcFutureSim } from "./finance.js";
 
 // 재무분석 탭은 차트 라이브러리(recharts)를 쓰는 유일한 화면 → 열 때만 불러옴
@@ -98,26 +100,8 @@ function CommandPalette({ onNavigate, onClose, onQuickAdd }) {
   React.useEffect(() => { setTimeout(() => inputRef.current?.focus(), 50); }, []);
 
   const ITEMS = [
-    { id:"__quickadd__", icon:"✍️", label:"거래 빠른 입력", desc:"간편 거래 입력 모달 열기", action:()=>{onClose();onQuickAdd();} },
-    { id:"dashboard",     icon:"◈",  label:"대시보드",       desc:"순자산·현금흐름 한눈에" },
-    { id:"transactions",  icon:"↔",  label:"거래내역",        desc:"수입·지출·이체 기록" },
-    { id:"assets",        icon:"🏦", label:"자산·부채",       desc:"은행·부동산·대출 잔고" },
-    { id:"portfolio",     icon:"📈", label:"포트폴리오",      desc:"주식·ETF 현재가 관리" },
-    { id:"budget",        icon:"💰", label:"가계부",          desc:"카테고리별 예산 현황" },
-    { id:"planning",      icon:"🎯", label:"목표·계획",       desc:"목돈 마련·이벤트 준비" },
-    { id:"professional",  icon:"🧠", label:"전문진단",        desc:"재무비율·등급 심층 분석" },
-    { id:"risk",          icon:"🛡️", label:"리스크 분석",     desc:"MDD·집중도·변동성" },
-    { id:"analysis",      icon:"📊", label:"재무분석",        desc:"월별 트렌드·패턴 분석" },
-    { id:"tax",           icon:"💸", label:"세금·절세",       desc:"ISA·연금 절세 전략" },
-    { id:"simulation",    icon:"🔮", label:"미래 시뮬레이션", desc:"은퇴·복리 시뮬레이션" },
-    { id:"monthlyReport", icon:"🧾", label:"월간 리포트",     desc:"월별 재무 요약 리포트" },
-    { id:"decision",      icon:"🧭", label:"의사결정 센터",   desc:"CFO 추천 액션 플랜" },
-    { id:"goals",         icon:"🎯", label:"목표 자금관리",   desc:"목표별 진행률·월납입" },
-    { id:"cfo",           icon:"🏛️", label:"재무현황 요약",   desc:"CFO 스코어·자동 실행" },
-    { id:"automation",    icon:"🤖", label:"자동화 시스템",   desc:"트리거·리밸런싱 자동화" },
-    { id:"settings",      icon:"⚙",  label:"설정",            desc:"프로필·수익률·ISA 설정" },
-    { id:"accounts",      icon:"🏧", label:"계좌관리",        desc:"연결 계좌 추가·편집" },
-    { id:"data",          icon:"💾", label:"데이터·백업",     desc:"백업·복원·내보내기" },
+    { id:"__quickadd__", icon:"✍️", label:"거래 빠른 입력", desc:"간편 거래 입력 창 열기", action:()=>{onClose();onQuickAdd();} },
+    ...ALL_TABS.map(id=>({ id, icon:TAB_INFO[id].icon, label:TAB_INFO[id].label, desc:`${groupOf(id).label} · ${TAB_INFO[id].desc}` })),
   ];
 
   const q = query.trim().toLowerCase();
@@ -167,7 +151,10 @@ function CommandPalette({ onNavigate, onClose, onQuickAdd }) {
 // ─── App ──────────────────────────────────────────────────────────────────────
 export default function App() {
   const [data,setData]=useState(loadData);
-  const [tab,setTab]=useState("dashboard");
+  const [tab,setTabRaw]=useState("dashboard");
+  const setTab=(t)=>{ if(!TAB_INFO[t]) t="dashboard"; rememberTab(t); setTabRaw(t); };
+  const [quickAddType,setQuickAddType]=useState("지출");
+  const openQuickAdd=(type="지출")=>{ setQuickAddType(type); setShowQuickAdd(true); };
   const [sidebarOpen,setSidebarOpen]=useState(true);
 
   // ── 온보딩: localStorage 플래그로 최초 1회만 표시
@@ -246,6 +233,39 @@ export default function App() {
   const clearPendingJoin=()=>{setPendingJoin("");try{localStorage.removeItem("season-pending-join");}catch{}};
 
   useEffect(()=>{ saveData(data); },[data]);
+
+  // ── 시작 체크리스트: 버튼을 누르면 해당 화면으로 이동하고 그 칸까지 스크롤
+  const setupStatus=useSetupStatus(session);
+  const [scrollTarget,setScrollTarget]=useState("");
+  useEffect(()=>{
+    if(!scrollTarget)return;
+    let tries=0;
+    const t=setInterval(()=>{
+      const el=document.getElementById(scrollTarget);
+      if(el||++tries>30){clearInterval(t);setScrollTarget("");}
+      if(el){el.scrollIntoView({behavior:"smooth",block:"start"});el.classList.add("setup-highlight");setTimeout(()=>el.classList.remove("setup-highlight"),2400);}
+    },100);
+    return()=>clearInterval(t);
+  },[scrollTarget,tab]);
+  const openLogin=()=>{
+    window.scrollTo({top:0,behavior:"smooth"});
+    if(window.matchMedia?.("(max-width: 768px)").matches){document.getElementById("__authbar_mobile_state")?.click();return;}
+    setTimeout(()=>document.querySelector(".auth-input")?.focus(),300);
+  };
+  const markSetup=(patch)=>update(d=>({...d,settings:{...d.settings,setup:{...(d.settings?.setup||{}),...patch}}}));
+  const handleSetupAction=(step)=>{
+    const a=step?.action||"";
+    if(a==="quickAdd")return openQuickAdd("지출");
+    if(a==="login")return openLogin();
+    if(a.startsWith("tab:")){
+      const [t,anchor]=a.slice(4).split("#");
+      setTab(t);
+      if(anchor)setScrollTarget(`setup-${anchor}`);
+      else window.scrollTo({top:0});
+    }
+  };
+  // 예산 화면을 한 번 열어 보면 '예산 확인' 완료
+  useEffect(()=>{ if(tab==="budget"&&!data.settings?.setup?.budget) markSetup({budget:true}); },[tab]);
 
   useEffect(()=>{
     if(!supabase){setAuthLoading(false);return;}
@@ -402,27 +422,7 @@ export default function App() {
 
   const budgetAnalysis=useMemo(()=>calcBudgetAnalysis(data,thisMonthISO()),[data.transactions,data.budgets]);
 
-  // ── Web Push 알림: 예산 초과 감지 시 브라우저 알림
-  useEffect(()=>{
-    if(!budgetAnalysis||budgetAnalysis.length===0)return;
-    const overItems=budgetAnalysis.filter(b=>b.status==="초과");
-    if(overItems.length===0)return;
-    if(!("Notification" in window))return;
-    if(Notification.permission==="default"){
-      Notification.requestPermission();
-      return;
-    }
-    if(Notification.permission!=="granted")return;
-    const lastNotifyKey="season_budget_notify_"+thisMonthISO();
-    const alreadyNotified=localStorage.getItem(lastNotifyKey);
-    if(alreadyNotified)return;
-    try{
-      const title="💸 예산 초과 알림";
-      const body=overItems.slice(0,3).map(b=>`${b.cat1}: ${fmt(b.spent)} (예산 ${fmt(b.budget)})`).join("\n");
-      new Notification(title,{body,icon:"/icon.svg",tag:"season-budget-alert",requireInteraction:false});
-      localStorage.setItem(lastNotifyKey,"1");
-    }catch(e){console.warn("Push 알림 실패:",e);}
-  },[budgetAnalysis]);
+  // (예산 초과 알림은 서버가 휴대폰 알림으로 보냄 — 화면을 열자마자 권한을 묻던 방식은 없앰)
 
   const monthlySeries=useMemo(()=>calcMonthlySeries(data.transactions),[data.transactions]);
 
@@ -496,6 +496,7 @@ export default function App() {
   const calculationAudit=useMemo(()=>buildCalculationAudit({data,dashboard,financialAnalysis,monthlySeries,budgetAnalysis,taxAnalysis,futureSim}),[data,dashboard,financialAnalysis,monthlySeries,budgetAnalysis,taxAnalysis,futureSim]);
 
   const totalIssues=validations.reduce((s,v)=>s+n(v.count),0);
+  const curGroup=groupOf(tab);
 
   // ── authLoading guard: Supabase 세션 확인 전에는 빈 화면 대신 스피너
   if(authLoading){
@@ -570,7 +571,7 @@ export default function App() {
       <header className="mobile-header">
         <div className="mobile-header-left">
           <div className="mobile-header-logo">S</div>
-          <span className="mobile-header-title">{sharedMembership?"함께 보는 가계부":(PAGE_TITLES[tab]||"Season Finance")}</span>
+          <span className="mobile-header-title">{sharedMembership?"함께 보는 가계부":pageTitle(tab)}</span>
         </div>
         <div className="mobile-header-right">
           {bookSwitcher({maxWidth:140,fontSize:12,padding:"3px 6px"})}
@@ -588,66 +589,50 @@ export default function App() {
         </div>
       </header>
 
-      {/* ── 모바일 하단 탭바 ── */}
-      <nav className="mobile-tabbar">
+      {/* ── 모바일 하단 탭바: 홈 / 가계부 / 자산 / 분석 / 더보기(자동화·설정) ── */}
+      <nav className="mobile-tabbar" aria-label="주 메뉴">
         <div className="mobile-tabbar-inner">
-          {[
-            {id:"dashboard", icon:"◈", label:"홈"},
-            {id:"transactions", icon:"↔", label:"거래"},
-            {id:"cfo", icon:"🏛️", label:"CFO"},
-            {id:"assets", icon:"🏦", label:"자산"},
-            {id:"__more__", icon:"☰", label:"더보기"},
-          ].map(item=>(
-            <button
-              key={item.id}
-              className={`mobile-tab-btn ${item.id==="__more__"?(["dashboard","transactions","cfo","assets"].includes(tab)?"":"active"):tab===item.id?"active":""}`}
-              onClick={item.id==="__more__"?()=>setShowMobileMore(true):()=>setTab(item.id)}
-            >
-              <div className="mobile-tab-icon-wrap">
-                <span className="mobile-tab-icon">{item.icon}</span>
-              </div>
-              <span className="mobile-tab-label">{item.label}</span>
-              {item.id==="__more__"&&totalIssues>0&&<span className="mobile-tab-dot"/>}
-            </button>
-          ))}
+          {[...GROUPS.slice(0,4),{id:"__more__",icon:"☰",short:"더보기",label:"더보기"}].map(g=>{
+            const active=g.id==="__more__"?["auto","settings"].includes(curGroup.id):curGroup.id===g.id;
+            return (
+              <button key={g.id} type="button" className={`mobile-tab-btn ${active?"active":""}`} aria-label={g.label} aria-current={active&&g.id!=="__more__"?"page":undefined}
+                onClick={g.id==="__more__"?()=>setShowMobileMore(true):()=>setTab(curGroup.id===g.id?g.tabs[0]:lastTabOf(g))}>
+                <div className="mobile-tab-icon-wrap"><span className="mobile-tab-icon" aria-hidden="true">{g.icon}</span></div>
+                <span className="mobile-tab-label">{g.short}</span>
+                {g.id==="__more__"&&totalIssues>0&&<span className="mobile-tab-dot"/>}
+              </button>
+            );
+          })}
         </div>
       </nav>
 
-      {/* ── 모바일 더보기 시트 ── */}
+      {/* ── 모바일 더보기 시트: 모든 화면을 묶음별로 ── */}
       {showMobileMore&&(
         <>
           <div className="mobile-more-sheet-overlay" onClick={()=>setShowMobileMore(false)}/>
-          <div className="mobile-more-sheet">
+          <div className="mobile-more-sheet" role="dialog" aria-modal="true" aria-label="전체 메뉴">
             <div className="mobile-more-handle"/>
-            {[
-              {section:"분석·인사이트", ids:["portfolio","budget","planning","professional","risk","analysis"]},
-              {section:"세금·미래", ids:["tax","simulation","monthlyReport","decision","goals","automation"]},
-              {section:"관리", ids:["settings","accounts","data"]},
-            ].map(group=>{
-              const items=NAV.filter(i=>i.id&&group.ids.includes(i.id));
-              if(!items.length) return null;
-              return (
-                <div key={group.section} style={{marginBottom:14}}>
-                  <div className="mobile-more-section">{group.section}</div>
-                  <div className="mobile-more-grid">
-                    {items.map(item=>(
-                      <button key={item.id} className={`mobile-more-item ${tab===item.id?"active":""}`} onClick={()=>{setTab(item.id);setShowMobileMore(false);}} aria-label={item.label} aria-current={tab===item.id?"page":undefined}>
-                        <div className="mobile-more-icon">{item.icon}</div>
-                        <span>{item.label}</span>
-                        {item.id==="data"&&totalIssues>0&&<span style={{fontSize:9,color:"var(--red)",fontWeight:900}}>●</span>}
-                      </button>
-                    ))}
-                  </div>
+            {[...GROUPS.slice(4),...GROUPS.slice(1,4)].map(group=>(
+              <div key={group.id} style={{marginBottom:14}}>
+                <div className="mobile-more-section">{group.label}</div>
+                <div className="mobile-more-grid">
+                  {group.tabs.map(id=>(
+                    <button key={id} type="button" className={`mobile-more-item ${tab===id?"active":""}`} onClick={()=>{setTab(id);setShowMobileMore(false);}} aria-label={TAB_INFO[id].label} aria-current={tab===id?"page":undefined}>
+                      <div className="mobile-more-icon" aria-hidden="true">{TAB_INFO[id].icon}</div>
+                      <span>{TAB_INFO[id].label}</span>
+                      {id==="data"&&totalIssues>0&&<span style={{fontSize:9,color:"var(--red)",fontWeight:900}}>●</span>}
+                    </button>
+                  ))}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         </>
       )}
 
       <div className="shell">
         {/* Sidebar */}
-        <nav className={`sidebar ${sidebarOpen ? "" : "collapsed"}`}>
+        <nav aria-label="메뉴" className={`sidebar ${sidebarOpen ? "" : "collapsed"}`}>
           <div className="sidebar-logo">
             <div className="logo-mark">S</div>
             <div className="logo-copy">
@@ -658,13 +643,13 @@ export default function App() {
           <button className="sidebar-toggle" type="button" onClick={() => setSidebarOpen((v) => !v)} aria-label={sidebarOpen ? "사이드바 접기" : "사이드바 펼치기"}>
             <span className="toggle-glyph">{sidebarOpen ? "⟨" : "⟩"}</span>
           </button>
-          {NAV.map((item,i)=>{
-            if(item.section) return <div key={i} className="nav-section">{item.section}</div>;
+          {GROUPS.map(g=>{
+            const active=curGroup.id===g.id;
             return (
-              <button key={item.id} className={`nav-item ${tab===item.id?"active":""}`} data-tip={item.label} title={sidebarOpen ? "" : item.label} onClick={()=>setTab(item.id)} aria-label={item.label} aria-current={tab===item.id?"page":undefined}>
-                <span className="nav-icon">{item.icon}</span>
-                <span className="nav-label">{item.label}</span>
-                {item.id==="data"&&totalIssues>0&&<span className="nav-dot"/>}
+              <button key={g.id} type="button" className={`nav-item ${active?"active":""}`} data-tip={g.label} title={sidebarOpen ? "" : g.label} onClick={()=>setTab(active?g.tabs[0]:lastTabOf(g))} aria-label={g.label} aria-current={active?"page":undefined}>
+                <span className="nav-icon" aria-hidden="true">{g.icon}</span>
+                <span className="nav-label">{g.label}</span>
+                {g.id==="settings"&&totalIssues>0&&<span className="nav-dot"/>}
               </button>
             );
           })}
@@ -674,7 +659,7 @@ export default function App() {
         <div className={`main ${sidebarOpen ? "" : "expanded"}`}>
           <AuthBar session={session} syncState={syncState} onLoadCloud={loadCloudData} onSaveCloud={()=>saveCloudData(true)}/>
           <div className="topbar">
-            <div className="topbar-title">{sharedMembership?"함께 보는 가계부":(PAGE_TITLES[tab]||tab)}</div>
+            <div className="topbar-title">{sharedMembership?"함께 보는 가계부":pageTitle(tab)}</div>
             <div className="topbar-right">
               {bookSwitcher()}
               <button className="topbar-search-btn" onClick={()=>setShowCmd(true)} title="검색 (Ctrl+K)">
@@ -700,13 +685,26 @@ export default function App() {
 
           <div className="page">
             <JoinBanner code={pendingJoin} session={session} onClose={clearPendingJoin} onJoined={(r)=>{clearPendingJoin();if(r?.owner_id)setBookView(r.owner_id);}}/>
+            {!sharedMembership&&curGroup.tabs.length>1&&(
+              <div className="subtabs" role="tablist" aria-label={`${curGroup.label} 화면`}>
+                {curGroup.tabs.map(id=>(
+                  <button key={id} type="button" role="tab" className={`subtab ${tab===id?"active":""}`} aria-selected={tab===id} aria-label={TAB_INFO[id].label} onClick={()=>setTab(id)}>
+                    <span aria-hidden="true">{TAB_INFO[id].icon}</span> {TAB_INFO[id].label}
+                  </button>
+                ))}
+              </div>
+            )}
             <Suspense fallback={<TabLoading/>}>
             {sharedMembership?<SharedBook key={sharedMembership.owner_id} session={session} membership={sharedMembership} onBack={()=>setBookView("me")}/>:<>
-            {tab==="dashboard"&&<ReviewInbox data={data} update={update}/>}
-            {tab==="dashboard"&&<ForecastCard data={data}/>}
-            {tab==="dashboard"&&<CardBillCard data={data} update={update}/>}
-            {tab==="dashboard"&&<RecurringCard data={data} update={update}/>}
-            {tab==="dashboard"&&<DashboardTab data={data} update={update} dashboard={dashboard} dashboardDetail={dashboardDetail} dashboardChartData={dashboardChartData} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} monthlySeries={monthlySeries} eventAnalysis={eventAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim} anomalyAlerts={anomalyAlerts}/>}
+            {tab==="dashboard"&&<HomeTab data={data} session={session} setupStatus={setupStatus} onSetupAction={handleSetupAction}
+              onSnoozeSetup={()=>markSetup({snoozedUntil:snoozeUntil()})} onQuickAdd={openQuickAdd} onNavigate={setTab}
+              renderTop={()=><>
+                <ReviewInbox data={data} update={update}/>
+                <CardBillCard data={data} update={update}/>
+                <ForecastCard data={data}/>
+                <RecurringCard data={data} update={update}/>
+              </>}
+              renderDetail={()=><DashboardTab data={data} update={update} dashboard={dashboard} dashboardDetail={dashboardDetail} dashboardChartData={dashboardChartData} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} monthlySeries={monthlySeries} eventAnalysis={eventAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim} anomalyAlerts={anomalyAlerts}/>}/>}
             {tab==="goals"&&<GoalFundingTab data={data} update={update} dashboard={dashboard} dashboardDetail={dashboardDetail} futureSim={futureSim}/>}
             {tab==="cfo"&&<CFOCenterTab data={data} dashboard={dashboard} dashboardDetail={dashboardDetail} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim}/>}
             {tab==="automation"&&<AutomationSystemTab data={data} update={update} dashboard={dashboard} dashboardDetail={dashboardDetail} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim}/>}
@@ -722,7 +720,8 @@ export default function App() {
             {tab==="simulation"&&<SimulationTab data={data} futureSim={futureSim}/>}
             {tab==="monthlyReport"&&<MonthlyReportTab data={data} monthlySeries={monthlySeries} budgetAnalysis={budgetAnalysis} financialAnalysis={financialAnalysis} dashboard={dashboard} dashboardDetail={dashboardDetail} taxAnalysis={taxAnalysis}/>}
             {tab==="decision"&&<DecisionCenterTab data={data} dashboard={dashboard} dashboardDetail={dashboardDetail} financialAnalysis={financialAnalysis} budgetAnalysis={budgetAnalysis} taxAnalysis={taxAnalysis} futureSim={futureSim}/>}
-            {tab==="settings"&&<><SettingsTab data={data} update={update}/><AutomationSettings data={data} update={update} session={session}/><HouseholdSettings session={session} pendingJoin={pendingJoin} onJoined={(r)=>{clearPendingJoin();if(r?.owner_id)setBookView(r.owner_id);}}/></>}
+            {tab==="autoSettings"&&<AutomationSettings data={data} update={update} session={session}/>}
+            {tab==="settings"&&<><SetupChecklist variant="settings" data={data} session={session} status={setupStatus} onAction={handleSetupAction}/><SettingsTab data={data} update={update}/><HouseholdSettings session={session} pendingJoin={pendingJoin} onJoined={(r)=>{clearPendingJoin();if(r?.owner_id)setBookView(r.owner_id);}}/></>}
             {tab==="accounts"&&<AccountsTab data={data} update={update}/>}
             {tab==="data"&&<DataTab data={data} update={update} validations={validations} calculationAudit={calculationAudit}/>}
             </>}
@@ -744,14 +743,14 @@ export default function App() {
 
 
       {showPrivacy&&<PrivacyModal onClose={()=>setShowPrivacy(false)}/>}
-      {showCmd&&<CommandPalette onNavigate={setTab} onClose={()=>setShowCmd(false)} onQuickAdd={()=>setShowQuickAdd(true)}/>}
+      {showCmd&&<CommandPalette onNavigate={setTab} onClose={()=>setShowCmd(false)} onQuickAdd={()=>openQuickAdd("지출")}/>}
       {/* FAB 간편입력 */}
       {!showOnboarding && (
         <>
           <FabTooltipHint />
           <button
             className={showQuickAdd ? 'fab fab-open' : 'fab'}
-            onClick={() => setShowQuickAdd(v => !v)}
+            onClick={() => showQuickAdd ? setShowQuickAdd(false) : openQuickAdd("지출")}
             aria-label='간편 거래 입력'
             title='간편 거래 입력'
           >
@@ -759,6 +758,8 @@ export default function App() {
           </button>
           {showQuickAdd && (
             <QuickAddModal
+              key={quickAddType}
+              initialType={quickAddType}
               data={data}
               update={update}
               accountNamesIn={accountNamesIn}
