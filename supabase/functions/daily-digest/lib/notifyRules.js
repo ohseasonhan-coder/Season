@@ -1,20 +1,22 @@
 // 자동 생성 — 직접 고치지 말고 src/notifyRules.js를 고친 뒤 node scripts/sync-functions.mjs 실행
 // ─── 휴대폰 알림 판단 ───────────────────────────────────────────────────────
 // 서버(supabase/functions/daily-digest)가 매일 21시(한국 시간)에 사용자별로 호출
-// 외부 의존성 없음(forecast.js·finance.js만 사용) — 앱 코드와 서버가 같은 파일을 씀
+// 외부 의존성 없음(forecast.js·cardBill.js·finance.js만 사용) — 앱 코드와 서버가 같은 파일을 씀
 //
 // 알림 종류 (설정: data.settings.notify)
 //   budget    예산 초과(100%)·주의(80%) — 같은 달·같은 항목은 단계별 1번만
 //   monthly   월말 결산 — 매월 1일, 지난달 요약
 //   big       큰 지출 — 설정 금액 이상 지출 (최근 3일 이내 거래만)
 //   forecast  월말 예상 지출이 예산을 넘을 것 같을 때 — 매월 10일~말일 3일 전 사이 한 번
+//   cardBill  카드값 출금 예정 — 결제일 이틀 전부터 (카드·결제일마다 한 번)
 //   fixed     고정거래 자동 추가 안내 — 서버가 방금 만든 것만 (앱에서 만든 건 이미 화면에서 봤으므로 제외)
 // sent: 이미 보낸 알림 키 집합 → 같은 알림을 매일 반복하지 않음
 // opts.newFixed: 이번 실행에서 서버가 자동 생성한 고정거래 목록
 
 import { projectMonthEnd } from "./forecast.js";
+import { previewCardBills } from "./cardBill.js";
 
-export const DEFAULT_NOTIFY = { enabled: true, budget: true, monthly: true, big: true, bigAmount: 300000, fixed: true, forecast: true };
+export const DEFAULT_NOTIFY = { enabled: true, budget: true, monthly: true, big: true, bigAmount: 300000, fixed: true, forecast: true, cardBill: true };
 const RECENT_DAYS = 3;
 const MAX_LINES = 4;
 
@@ -76,6 +78,14 @@ export function buildAlerts(data, now, sent = new Set(), opts = {}) {
     const f = projectMonthEnd(data, now, { bigAmount: num(prefs.bigAmount) || 300000 });
     if (f.daysLeft >= 3 && f.budgetTotal > 0 && f.spentSoFar < f.budgetTotal && f.overBudget >= f.budgetTotal * 0.03) {
       push(`forecast:${month}`, `월말 예상 지출 ${won(f.projected)} · 예산보다 ${won(f.overBudget)} 넘을 것 같아요`, 2.5);
+    }
+  }
+
+  // 2-2) 카드값 출금 예정 (이용기간이 끝나 금액이 확정된 청구서만)
+  if (prefs.cardBill !== false) {
+    for (const b of previewCardBills(data, now).bills) {
+      if (b.daysLeft < 0 || b.daysLeft > 2 || !b.closed || b.amount <= 0) continue;
+      push(`cardbill:${b.card}:${b.payDate}`, `${b.card} ${md(b.payDate)} 출금 예정 · ${won(b.amount)}${b.payAccount ? ` (${b.payAccount})` : ""}`, 2.7);
     }
   }
 

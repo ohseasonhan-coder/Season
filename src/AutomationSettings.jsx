@@ -137,6 +137,7 @@ function NotificationCard({ data, update, session }) {
               onChange={(e) => setPref("bigAmount", Math.max(0, Number(e.target.value) || 0))} style={{ width: 140 }} />원 이상
           </div>
           <Toggle disabled={!prefs.enabled} checked={prefs.forecast !== false} onChange={(v) => setPref("forecast", v)} label="월말 예상 초과" hint="이 속도면 이번 달 예산을 넘을 것 같을 때 (매월 10일 이후, 한 달에 한 번)" />
+          <Toggle disabled={!prefs.enabled} checked={prefs.cardBill !== false} onChange={(v) => setPref("cardBill", v)} label="카드값 출금 예정" hint="결제일 이틀 전, 이번에 빠져나갈 카드값 (결제일을 정한 카드만)" />
           <Toggle disabled={!prefs.enabled} checked={prefs.fixed} onChange={(v) => setPref("fixed", v)} label="고정거래 자동 추가" hint="앱을 안 연 사이 월급·관리비 등이 추가되면" />
         </div>
       </div>

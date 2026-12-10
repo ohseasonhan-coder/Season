@@ -1,4 +1,5 @@
 // AccountsTab — seasonCore.jsx에서 분리 (탭 화면과 이 탭에서만 쓰는 도우미)
+import { defaultCycleStart } from "../cardBill.js";
 import React, { useState } from "react";
 import {
   Field,
@@ -45,6 +46,19 @@ function AccountsTab({ data, update }) {
               <option value="false">아니오</option><option value="true">예</option>
             </select>
           </Field>
+          {form.type==="카드"&&<>
+            <Field label="결제일">
+              <select value={form.payDay??""} onChange={e=>{const v=e.target.value===""?"":Number(e.target.value);setForm({...form,payDay:v,cycleStart:v?defaultCycleStart(v):undefined});}}>
+                <option value="">모름</option><option value={0}>없음(체크카드)</option>
+                {Array.from({length:27},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}일</option>)}
+              </select>
+            </Field>
+            {Number(form.payDay)>0&&<Field label="이용기간 시작일">
+              <select value={form.cycleStart||defaultCycleStart(form.payDay)} onChange={e=>setForm({...form,cycleStart:Number(e.target.value)})}>
+                {Array.from({length:31},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}일</option>)}
+              </select>
+            </Field>}
+          </>}
           <Field label="비고"><input value={form.note} onChange={e=>setForm({...form,note:e.target.value})}/></Field>
         </div>
         <div className="form-actions">
