@@ -1,0 +1,9 @@
+# Supabase CLI 설정 — 서버 함수 자동 배포(GitHub Actions)와 DB 변경 파일에 사용
+project_id = "kdsoaeirypiihcatcqmg"
+
+# 두 함수 모두 자체 인증(문자 토큰 / 예약 작업 비밀값)을 쓰므로 Supabase 로그인 토큰 검사를 끔
+[functions.daily-digest]
+verify_jwt = false
+
+[functions.sms-ingest]
+verify_jwt = false

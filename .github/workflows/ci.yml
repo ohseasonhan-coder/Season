@@ -1,7 +1,9 @@
 # 배포 전 자동 점검
 # main에 push하거나 Pull Request를 올리면:
-#   1) 빌드  2) 빌드된 앱을 헤드리스 브라우저로 열어 모든 탭·다운로드·모바일 화면 점검
+#   1) 빌드  2) 빌드된 앱을 헤드리스 브라우저로 열어 모든 탭·다운로드·모바일 화면 점검 + 주요 기능 클릭 시험
 # 실패하면 GitHub에 ❌ 표시와 오류 스크린샷이 남습니다.
+# 모든 점검이 통과하고 main에 서버 함수 변경이 있으면 3) Supabase 서버 함수를 자동 배포합니다.
+#   (GitHub 저장소 Settings → Secrets → Actions 에 SUPABASE_ACCESS_TOKEN 이 있어야 함. 없으면 배포만 건너뜀)
 
 name: CI
 
@@ -31,6 +33,9 @@ jobs:
 
       - name: 빌드
         run: npm run build
+
+      - name: DB 변경 파일 점검 (supabase/migrations)
+        run: node scripts/check-migrations.mjs
 
       - name: 돈 계산 테스트 (세금·절세·은퇴·예산)
         run: node scripts/test-finance.mjs
@@ -87,6 +92,13 @@ jobs:
       - name: 스모크 테스트 (모든 탭·다운로드·모바일)
         run: node scripts/smoke-test.mjs
 
+      - name: 화면 클릭 시험 (정기결제·카드값·할부·알림 시간·가족 공유)
+        run: |
+          VITE_SUPABASE_URL=https://hhtestfake.supabase.co VITE_SUPABASE_ANON_KEY=uitest npx vite build --outDir dist-uitest
+          npx vite preview --outDir dist-uitest --port 4174 &
+          npx wait-on http://localhost:4174 --timeout 60000
+          node scripts/ui-test.mjs
+
       - name: 실패 시 스크린샷 보관
         if: failure()
         uses: actions/upload-artifact@v4
@@ -94,3 +106,58 @@ jobs:
           name: smoke-screenshots
           path: smoke-screenshots/
           retention-days: 7
+
+  deploy-functions:
+    needs: build-and-smoke
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-functions
+      cancel-in-progress: false
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: kdsoaeirypiihcatcqmg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: 배포할 변경이 있는지 확인
+        id: changes
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "SUPABASE_ACCESS_TOKEN 비밀값이 없어 자동 배포를 건너뜁니다." >> "$GITHUB_STEP_SUMMARY"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --name-only HEAD~1 HEAD | grep -qE '^(supabase/functions/|supabase/config.toml)'; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "서버 함수 변경이 없어 배포를 건너뜁니다." >> "$GITHUB_STEP_SUMMARY"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: supabase/setup-cli@v1
+        if: steps.changes.outputs.deploy == 'true'
+        with:
+          version: latest
+
+      - name: 서버 함수 배포 (daily-digest, sms-ingest)
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          for fn in daily-digest sms-ingest; do
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+          done
+
+      - name: 배포 후 확인 (잘못된 요청은 거절되어야 정상)
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          base="https://$PROJECT_REF.supabase.co/functions/v1"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/sms-ingest" -H 'Content-Type: application/json' -d '{"token":"invalid-ci-check","text":"x"}')
+          echo "sms-ingest 잘못된 토큰 → $code"; [ "$code" = "401" ] || exit 1
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/daily-digest" -H 'Content-Type: application/json' -d '{"mode":"run","dry":true}')
+          echo "daily-digest 비밀값 없음 → $code"; [ "$code" = "401" ] || exit 1
+          echo "✅ 서버 함수 배포·확인 완료" >> "$GITHUB_STEP_SUMMARY"
