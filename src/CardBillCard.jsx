@@ -1,7 +1,7 @@
 // 대시보드 '카드값 미리보기' 카드 — 계산은 cardBill.js
 // 결제일을 안 정한 카드는 여기서 바로 정할 수 있음 (체크카드는 '결제일 없음')
 import React, { useMemo, useState } from "react";
-import { previewCardBills, defaultCycleStart } from "./cardBill.js";
+import { previewCardBills, defaultCycleStart, listInstallments } from "./cardBill.js";
 import { wonSpoken } from "./monthSummary.js";
 import { fmt } from "./finance.js";
 
@@ -26,7 +26,9 @@ export default function CardBillCard({ data, update }) {
   const r = useMemo(() => previewCardBills(data, new Date()), [data.transactions, data.accounts]);
   const [open, setOpen] = useState(null);
   const [edit, setEdit] = useState(null);
-  if (!r.bills.length && !r.needSetup.length) return null;
+  const inst = useMemo(() => listInstallments(data, new Date()), [data.transactions, data.accounts]);
+  const [instOpen, setInstOpen] = useState(false);
+  if (!r.bills.length && !r.needSetup.length && !inst.items.length) return null;
   const banks = (data.accounts || []).filter((a) => a.active !== false && a.type !== "카드" && a.name).map((a) => a.name);
   const cardOf = (name) => (data.accounts || []).find((a) => a.name === name && a.type === "카드") || {};
 
@@ -97,6 +99,33 @@ export default function CardBillCard({ data, update }) {
           </div>
         ))}
       </div>
+      {inst.items.length > 0 && (
+        <div className="installment-box" style={{ marginTop: 10, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+          <button onClick={() => setInstOpen(!instOpen)} aria-expanded={instOpen}
+            style={{ all: "unset", cursor: "pointer", display: "flex", justifyContent: "space-between", gap: 8, width: "100%", flexWrap: "wrap", alignItems: "baseline" }}>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>📆 진행 중인 할부 {inst.items.length}건</span>
+            <span style={{ fontSize: 12, color: "var(--text2)" }}>남은 {wonSpoken(inst.remaining)} · 다음 회차 합계 {wonSpoken(inst.monthly)} {instOpen ? "▲" : "▼"}</span>
+          </button>
+          {instOpen && (
+            <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+              {inst.items.map((x) => (
+                <div key={x.id} className="installment-row" style={{ background: "var(--surface2)", borderRadius: 10, padding: "8px 12px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                    <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.content}</strong>
+                    <span style={{ whiteSpace: "nowrap" }}>남은 <strong>{fmt(x.remaining)}원</strong></span>
+                  </div>
+                  <div style={{ height: 5, borderRadius: 99, background: "var(--surface3)", marginTop: 6, overflow: "hidden" }} aria-hidden="true">
+                    <div style={{ height: "100%", width: `${(x.paidCount / x.months) * 100}%`, background: "var(--accent)" }} />
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 4 }}>
+                    {x.card} · {fmt(x.total)}원 {x.months}개월 · {x.paidCount}/{x.months}회 냄 · 다음 {md(x.nextPayDate)} {fmt(x.paidCount === 0 ? x.firstPart : x.each)}원 · {md(x.lastPayDate)}에 끝나요{x.estimated ? " (결제일 미설정, 14일로 어림)" : ""}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {r.bills.length > 0 && <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 8, lineHeight: 1.6 }}>앱에 기록된 결제로 계산한 금액이에요. 할부 이자·연회비·해외 수수료는 빠져 있어서 실제 청구서와 조금 다를 수 있어요.</div>}
     </div>
   );

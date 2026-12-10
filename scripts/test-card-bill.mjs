@@ -1,6 +1,6 @@
 // 카드값 미리보기(src/cardBill.js) 테스트 — 기대값은 손으로 계산
 // 실행: node scripts/test-card-bill.mjs
-import { defaultCycleStart, billPeriod, billMonthOf, billFor, previewCardBills, installmentMonths } from "../src/cardBill.js";
+import { defaultCycleStart, billPeriod, billMonthOf, billFor, previewCardBills, installmentMonths, listInstallments } from "../src/cardBill.js";
 import { buildAlerts } from "../src/notifyRules.js";
 
 let failed = 0;
@@ -61,6 +61,30 @@ t("알림: 결제일 이틀 전부터, 금액 확정된 청구서만 한 번", (
   eq([a.key, a.line], ["cardbill:현대카드:2026-12-14", "현대카드 12/14 출금 예정 · 40,000원 (국민통장)"], "이틀 전");
   eq(buildAlerts(data, new Date(2026, 11, 13), new Set([a.key])).filter((x) => x.key.startsWith("cardbill")).length, 0, "이미 보냄");
   eq(buildAlerts({ ...data, settings: { notify: { cardBill: false } } }, new Date(2026, 11, 12)).filter((x) => x.key.startsWith("cardbill")).length, 0, "끔");
+});
+
+t("직접 정한 할부 개월이 메모보다 우선 (1 = 일시불)", () => {
+  eq(installmentMonths({ installmentMonths: 6, memo: "3개월 할부" }), 6, "6개월");
+  eq(installmentMonths({ installmentMonths: 1, memo: "3개월 할부" }), 1, "일시불로 고침");
+  eq(installmentMonths({ installmentMonths: "", memo: "3개월 할부" }), 3, "빈 값이면 메모");
+});
+t("진행 중인 할부: 낸 회차·남은 금액·남은 회차·마지막 출금일", () => {
+  const data = { accounts: [CARD], transactions: [
+    ex("2026-09-15", 1000000, "현대카드", { memo: "3개월 할부", content: "노트북" }),   // 10/14·11/14 냄, 12/14 남음
+    ex("2026-11-20", 600000, "현대카드", { installmentMonths: 6, content: "소파" }),     // 12/14부터 6회
+    ex("2026-05-01", 300000, "현대카드", { memo: "2개월 할부" }),                         // 다 냄
+    ex("2026-11-20", 50000, "현대카드"),                                                  // 일시불
+  ] };
+  const r = listInstallments(data, new Date(2026, 11, 10));
+  eq(r.items.map((x) => x.content), ["소파", "노트북"], "2건");
+  const [sofa, nb] = r.items;
+  eq([nb.paidCount, nb.remainingCount, nb.remaining, nb.nextPayDate, nb.lastPayDate], [2, 1, 333333, "2026-12-14", "2026-12-14"], "노트북");
+  eq([sofa.paidCount, sofa.remainingCount, sofa.remaining, sofa.each, sofa.lastPayDate], [0, 6, 600000, 100000, "2027-05-14"], "소파");
+  eq([r.remaining, r.monthly], [933333, 433333], "합계");
+});
+t("결제일 없는 카드의 할부도 14일 결제로 어림잡아 보여줌", () => {
+  const r = listInstallments({ accounts: [{ name: "새카드", type: "카드", active: true }], transactions: [ex("2026-11-20", 300000, "새카드", { memo: "3개월 할부" })] }, new Date(2026, 11, 10));
+  eq([r.items.length, r.items[0].estimated, r.items[0].nextPayDate], [1, true, "2026-12-14"], "어림");
 });
 
 console.log(failed ? `\n❌ ${failed}개 실패` : "\n✅ 카드값 미리보기 테스트 통과");

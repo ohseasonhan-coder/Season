@@ -44,9 +44,9 @@ export function billMonthOf(date, payDay, cycleStart) {
   return monthAdd(ym, 1);
 }
 
+// 직접 정한 값(installmentMonths, 1=일시불)이 우선, 없으면 문자 메모의 'N개월 할부'
 export function installmentMonths(t) {
-  const direct = Math.round(n(t.installmentMonths));
-  if (direct > 1) return direct;
+  if (t.installmentMonths !== undefined && t.installmentMonths !== null && t.installmentMonths !== "" && n(t.installmentMonths) >= 1) return Math.min(60, Math.round(n(t.installmentMonths)));
   const m = String(t.memo || "").match(/(\d{1,2})\s*개월\s*할부/);
   return m && Number(m[1]) > 1 ? Number(m[1]) : 1;
 }
@@ -78,6 +78,40 @@ export function billFor(card, txs, payMonth) {
   }
   items.sort((a, b) => b.amount - a.amount);
   return { payMonth, ...period, amount, installment, count, items };
+}
+
+// 진행 중인 할부: 카드 결제 중 N개월 할부이고 아직 남은 회차가 있는 것
+// 결제일을 안 정한 카드는 14일 결제(전월 1일~말일)로 어림잡고 estimated 표시
+export function listInstallments(data, now = new Date()) {
+  const today = ymd(now);
+  const cards = new Map((Array.isArray(data?.accounts) ? data.accounts : []).filter((a) => a && a.type === "카드" && a.name).map((a) => [a.name, a]));
+  const out = [];
+  for (const t of Array.isArray(data?.transactions) ? data.transactions : []) {
+    if (!t || t.type !== "지출" || !cards.has(t.outAccount) || !/^\d{4}-\d{2}-\d{2}$/.test(String(t.date || ""))) continue;
+    const N = installmentMonths(t);
+    if (N <= 1) continue;
+    const card = cards.get(t.outAccount);
+    const estimated = !(n(card.payDay) >= 1);
+    const payDay = estimated ? 14 : n(card.payDay);
+    const S = estimated ? 1 : cycleOf(card);
+    const first = billMonthOf(t.date, payDay, S);
+    const total = Math.round(n(t.amount));
+    const each = Math.floor(total / N);
+    const firstPart = total - each * (N - 1);
+    let paidCount = 0;
+    for (let k = 0; k < N; k++) if (billPeriod(monthAdd(first, k), payDay, S).payDate < today) paidCount++;
+    if (paidCount >= N) continue;
+    const paid = paidCount === 0 ? 0 : firstPart + each * (paidCount - 1);
+    out.push({
+      id: t.id, card: t.outAccount, date: t.date, content: t.content || t.cat1 || "", total, months: N, each, firstPart,
+      paidCount, remainingCount: N - paidCount, remaining: total - paid,
+      nextPayDate: billPeriod(monthAdd(first, paidCount), payDay, S).payDate,
+      lastPayDate: billPeriod(monthAdd(first, N - 1), payDay, S).payDate,
+      estimated,
+    });
+  }
+  out.sort((a, b) => b.remaining - a.remaining);
+  return { items: out, remaining: out.reduce((s, x) => s + x.remaining, 0), monthly: out.reduce((s, x) => s + (x.paidCount === 0 ? x.firstPart : x.each), 0) };
 }
 
 // now: 기기(앱) 또는 한국(서버) 날짜

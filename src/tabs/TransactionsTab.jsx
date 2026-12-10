@@ -6,6 +6,7 @@ import { settleIncoming } from "../cancelMatch.js";
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { initialLastAutoMonth, fixedTxId } from "../fixedAuto.js";
 import { ruleDoneInMonth } from "../recurring.js";
+import { installmentMonths } from "../cardBill.js";
 import {
   Field,
   InfoTooltip,
@@ -686,6 +687,12 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
                 <SuggestionChips items={smartSuggestions.outAccount} onPick={(v)=>setForm({...form,outAccount:v})}/>
                 <FieldHint hint={fieldExamples.outAccount}/>
               </Field>
+              {form.type==="지출"&&(data.accounts||[]).some(a=>a.name===form.outAccount&&a.type==="카드")&&<Field label="할부">
+                <select aria-label="할부 개월" value={form.installmentMonths??(installmentMonths(form)>1?installmentMonths(form):1)} onChange={e=>setForm({...form,installmentMonths:Number(e.target.value)})}>
+                  <option value={1}>일시불</option>
+                  {[2,3,4,5,6,7,8,9,10,11,12,18,24,36].map(m=><option key={m} value={m}>{m}개월</option>)}
+                </select>
+              </Field>}
               <Field label="내용" error={fieldAlerts.errors.content} warn={fieldAlerts.warns.content}>
                 <input value={form.content} onChange={e=>setForm({...form,content:e.target.value})} placeholder="내용 입력"/>
                 <SuggestionChips items={smartSuggestions.content} onPick={(v)=>setForm({...form,content:v})}/>
