@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      SITE: https://season-gilt.vercel.app
+      SITE: https://cfobyseason.vercel.app
       FUNCS: https://kdsoaeirypiihcatcqmg.supabase.co/functions/v1
     steps:
       - name: 앱 사이트 열림
