@@ -170,6 +170,29 @@ await t("'합치기' 선택 시 이 기기 거래도 업로드", async () => {
   eq(serverIds(db, "u2"), ["mine", "s1"], "서버");
 });
 
+await t("처음 로그인: 서버 설정이 오래됐으면 '이 기기 그대로'를 고를 수 있고, 고르면 이 기기 설정·거래가 올라감", async () => {
+  const db = new FakeDB(); const old = new Device(db, "u3"); old.data = baseData([], { theme: "dark", notify: { hour: 21 } }); old.add(tx("s1", 1)); await old.pull(); await old.push();
+  const D = new Device(db, "u3"); D.data = { ...baseData([], { theme: "light", notify: { hour: 8 } }), accounts: [{ name: "통장" }, { name: "현대카드", type: "카드", payDay: 14 }] };
+  D.add(tx("s1", 1), tx("mine", 7));
+  const r = await D.pull(); eq(r.status, "choose", "status"); eq(r.profileDiffers, true, "설정 다름 표시");
+  eq(r.options.server.settings.notify.hour, 21, "서버 쪽은 서버 설정"); eq(r.options.local.settings.notify.hour, 8, "이 기기 쪽은 이 기기 설정");
+  eq(r.options.local.transactions.map((t) => t.id).sort(), ["mine", "s1"], "이 기기 쪽 거래 합집합");
+  r.commit(); D.data = r.options.local; await D.push();
+  eq(db.profiles.get("u3").data.settings.notify.hour, 8, "서버에 이 기기 설정 저장"); eq(serverIds(db, "u3"), ["mine", "s1"], "서버 거래");
+});
+
+await t("처음 로그인: 거래가 하나도 없는 새 기기는 묻지 않고 서버 데이터를 받음", async () => {
+  const db = new FakeDB(); const owner = new Device(db, "u4"); owner.add(tx("s1", 1)); await owner.pull(); await owner.push();
+  const D = new Device(db, "u4"); D.data = baseData([], { theme: "light" });
+  const r = await D.pull(); eq(r.status, "merged", "status"); eq(D.ids(), ["s1"], "서버 거래");
+});
+
+await t("처음 로그인: 서버와 이 기기가 완전히 같으면 묻지 않음", async () => {
+  const db = new FakeDB(); const A = new Device(db, "u5"); A.add(tx("s1", 1)); await A.pull(); await A.push();
+  const D = new Device(db, "u5"); D.data = JSON.parse(JSON.stringify(A.data));
+  const r = await D.pull(); eq(r.status, "merged", "status");
+});
+
 await t("자동 저장은 대량 삭제를 보류하고, '저장' 버튼으로만 확정", async () => {
   const db = new FakeDB(); const A = new Device(db, "u1"); A.add(...Array.from({ length: 30 }, (_, i) => tx("t" + i, i + 1)));
   await A.pull(); await A.push(); A.data = { ...A.data, transactions: [] };

@@ -218,8 +218,8 @@ function sessionFor(uid, email) {
 }
 
 class FakeSupabase {
-  constructor({ uid, members = [], book = null, ownerTxs = [], invites = [] }) {
-    Object.assign(this, { uid, members, book, ownerTxs, invites });
+  constructor({ uid, members = [], book = null, ownerTxs = [], invites = [], profile = null }) {
+    Object.assign(this, { uid, members, book, ownerTxs, invites, profile });
     this.calls = [];
   }
   call(path) { return this.calls.find((c) => c.path === path); }
@@ -256,7 +256,11 @@ class FakeSupabase {
       if (req.method() === "POST") return json([], 201);
       return json([{ id: (url.searchParams.get("id") || "x").replace("eq.", "") }]);
     }
-    if (path === "/rest/v1/asset_app_profiles") return req.method() === "GET" ? json([]) : json([], 201);
+    if (path === "/rest/v1/asset_app_profiles") {
+      if (req.method() === "GET") return json(this.profile ? [this.profile] : []);
+      this.savedProfile = JSON.parse(body || "null");
+      return json([], 201);
+    }
     return json([]);
   }
 }
@@ -434,7 +438,28 @@ async function serverBackups() {
   await ctx.close();
 }
 
-const SUITES = { home, recurring, cardBill, installments, notifyHour, householdOwner, householdMember, householdSummary, householdJoin, serverBackups };
+// ─────────────────────────────── 처음 로그인: 오래된 서버 설정이 이 기기 최신 설정을 덮어쓰지 않음
+async function firstLogin() {
+  const oldProfile = { user_id: O, updated_at: "2026-05-07T08:51:32+00:00", data: { version: 10, accounts: [{ id: "x", name: "옛통장", type: "은행", active: true }], settings: { notify: { hour: 21 } }, budgets: [] } };
+  const fake = new FakeSupabase({ uid: O, profile: oldProfile });
+  const seed = { accounts: [{ id: "a1", name: "새카드", type: "카드", active: true, payDay: 14 }], transactions: [{ id: "mine1", date: TODAY, type: "지출", cat1: "식비", cat2: "외식", amount: 5000, outAccount: "새카드", content: "점심" }], budgets: [{ id: "b", cat1: "식비", budget: 300000 }], settings: { notify: { hour: 8 } } };
+  const { ctx, pg, errs } = await openAs(fake, "owner@test", { seed });
+  await wait(pg, 1200);
+  const dlg = pg.locator("[role='dialog'][aria-labelledby='sync-dialog-title']");
+  const txt = (await dlg.count()) ? await dlg.innerText() : "";
+  check("처음 로그인: 서버와 다르면 고르는 창", txt.includes("이 기기와 서버의 가계부가 달라요") && txt.includes("계좌·예산·자산·설정도 서버와 달라요"), txt.slice(0, 200));
+  check("처음 로그인: 서버 마지막 저장 시각 표시", txt.includes("2026-05-07"), txt);
+  check("처음 로그인: 고르기 전에는 서버에 저장 안 함", !fake.savedProfile);
+  await dlg.getByRole("button", { name: /이 기기 그대로 쓰기/ }).click(); await wait(pg, 1500);
+  const d = await stored(pg);
+  check("이 기기 그대로: 이 기기 계좌·설정 유지", d.accounts.some((a) => a.name === "새카드") && !d.accounts.some((a) => a.name === "옛통장") && d.settings.notify.hour === 8, d.accounts.map((a) => a.name));
+  const saved = Array.isArray(fake.savedProfile) ? fake.savedProfile[0] : fake.savedProfile;
+  check("이 기기 그대로: 서버에 이 기기 설정 저장", saved?.data?.settings?.notify?.hour === 8, saved?.data?.settings);
+  check("처음 로그인: 화면 오류 없음", !errs.length, errs);
+  await ctx.close();
+}
+
+const SUITES = { home, recurring, cardBill, installments, notifyHour, householdOwner, householdMember, householdSummary, householdJoin, serverBackups, firstLogin };
 for (const [name, fn] of Object.entries(SUITES)) {
   if (ONLY.length && !ONLY.some((o) => name.toLowerCase().startsWith(o.toLowerCase()))) continue;
   const before = results.length;

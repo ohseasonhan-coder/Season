@@ -325,7 +325,7 @@ export default function App() {
     if(!conflictData)return;
     conflictData.commit();
     setData(conflictData.options[choice]);
-    setSyncState(choice==="server"?"서버 데이터 사용":choice==="merged"?"이 기기 거래와 합침":"이 기기 설정 유지");
+    setSyncState(choice==="server"?"서버 데이터 사용":choice==="merged"?"이 기기 거래와 합침":"이 기기 데이터 유지");
     setConflictData(null);
     setCloudReady(true);
   };
@@ -541,16 +541,35 @@ export default function App() {
         <div role="dialog" aria-modal="true" aria-labelledby="sync-dialog-title" style={{position:"fixed",inset:0,zIndex:99990,background:"rgba(0,0,0,.65)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
           <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:28,maxWidth:460,width:"100%",boxShadow:"0 24px 80px rgba(0,0,0,.4)"}}>
             {isChoose?(<>
-              <div id="sync-dialog-title" style={{fontSize:20,fontWeight:800,marginBottom:8}}>이 기기에 서버에 없는 거래가 있어요</div>
-              <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6,marginBottom:20}}>
-                이 계정으로 이 기기에서 처음 동기화합니다. 이 기기에만 있는 거래 <b>{conflictData.localOnlyCount}건</b>을 어떻게 할까요?<br/>
-                다른 계정으로 쓰던 기기라면 <b>서버 데이터만 사용</b>을 고르세요.
+              <div id="sync-dialog-title" style={{fontSize:20,fontWeight:800,marginBottom:8}}>이 기기와 서버의 가계부가 달라요</div>
+              <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6,marginBottom:14}}>
+                이 계정으로 이 기기에서 처음 동기화합니다.
+                {conflictData.localOnlyCount>0&&<> 이 기기에만 있는 거래가 <b>{conflictData.localOnlyCount}건</b> 있어요.</>}
+                {conflictData.profileDiffers&&<> 계좌·예산·자산·설정도 서버와 달라요.</>}
+                <br/>다른 계정으로 쓰던 기기라면 <b>서버 데이터만 사용</b>을 고르세요.
               </p>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-                <button onClick={()=>resolveConflict("server")} style={{...btn,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)"}}>☁️ 서버 데이터만 사용</button>
-                <button onClick={()=>resolveConflict("merged")} style={{...btn,border:"none",background:"var(--accent)",color:"#fff"}}>➕ {conflictData.localOnlyCount}건 합치기</button>
+              {conflictData.profileDiffers&&(
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+                  <div style={{padding:"10px 12px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)"}}>
+                    <div style={{fontSize:11,fontWeight:700,color:"var(--text3)",marginBottom:4}}>📱 이 기기 마지막 저장</div>
+                    <div style={{fontSize:12,color:"var(--text2)"}}>{fmtT(conflictData.localUpdatedAt)}</div>
+                  </div>
+                  <div style={{padding:"10px 12px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)"}}>
+                    <div style={{fontSize:11,fontWeight:700,color:"var(--text3)",marginBottom:4}}>☁️ 서버 마지막 저장</div>
+                    <div style={{fontSize:12,color:"var(--text2)"}}>{fmtT(conflictData.remoteUpdatedAt)}</div>
+                  </div>
+                </div>
+              )}
+              <div style={{display:"grid",gap:8}}>
+                {conflictData.profileDiffers&&(
+                  <button onClick={()=>resolveConflict("local")} style={{...btn,border:"none",background:"var(--accent-strong,#4f5fe6)",color:"#fff",textAlign:"left"}}>📱 이 기기 그대로 쓰기<span style={{display:"block",fontSize:11,fontWeight:500,opacity:.9}}>이 기기의 계좌·예산·설정 + 양쪽 거래 모두 → 서버에 올림</span></button>
+                )}
+                {conflictData.localOnlyCount>0&&(
+                  <button onClick={()=>resolveConflict("merged")} style={{...btn,border:conflictData.profileDiffers?"1px solid var(--border)":"none",background:conflictData.profileDiffers?"var(--surface2)":"var(--accent-strong,#4f5fe6)",color:conflictData.profileDiffers?"var(--text)":"#fff",textAlign:"left"}}>➕ 서버 설정 + 거래 {conflictData.localOnlyCount}건 합치기</button>
+                )}
+                <button onClick={()=>resolveConflict("server")} style={{...btn,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",textAlign:"left"}}>☁️ 서버 데이터만 사용</button>
               </div>
-              <p style={{fontSize:11,color:"var(--text3)",marginTop:12,textAlign:"center"}}>'서버 데이터만 사용'을 고르면 이 기기에만 있던 거래는 화면에서 사라집니다. 필요하면 먼저 데이터·백업 탭에서 내보내기 하세요.</p>
+              <p style={{fontSize:11,color:"var(--text3)",marginTop:12,textAlign:"center"}}>고르기 전에는 서버에 아무것도 저장하지 않아요. 걱정되면 먼저 설정 → 백업·데이터에서 내보내기 하세요.</p>
             </>):(<>
               <div id="sync-dialog-title" style={{fontSize:20,fontWeight:800,marginBottom:8}}>설정이 두 기기에서 다르게 바뀌었어요</div>
               <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6,marginBottom:20}}>

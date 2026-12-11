@@ -163,9 +163,15 @@ export async function pull({ supabase, userId, localData, baseStore, migrate = (
     const serverIds = new Set(serverTx.map((t) => String(t.id)));
     const localOnly = localTx.filter((t) => !serverIds.has(String(t.id)));
     const commit = () => baseStore.save(userId, newBase);
-    if (localOnly.length > 0) {
-      return { status: "choose", localOnlyCount: localOnly.length, commit,
-        options: { server: serverData(), merged: serverData(localOnly) } };
+    // 계좌·예산·자산·설정이 서버와 다른지 — 이 기기에서 기록하던 사람이 처음 로그인하면,
+    // 서버의 오래된 설정이 이 기기 최신 설정을 조용히 덮어쓰지 않도록 '이 기기 그대로'도 고를 수 있게 함
+    const localProfile = profileOf(localData);
+    const profileDiffers = !!serverProfile && localTx.length > 0 && fingerprint(localProfile) !== fingerprint(serverProfile);
+    if (localOnly.length > 0 || profileDiffers) {
+      const local = migrate({ ...localProfile, transactions: [...serverTx.filter((t) => !toMap(localTx).has(String(t.id))), ...localTx] });
+      return { status: "choose", localOnlyCount: localOnly.length, profileDiffers, commit,
+        localUpdatedAt: localData?.lastSavedAt || null, remoteUpdatedAt: serverUpdatedAt,
+        options: { server: serverData(), merged: serverData(localOnly), local } };
     }
     commit();
     return { status: "merged", data: serverData(), legacyMigration };
