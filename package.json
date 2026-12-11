@@ -33,7 +33,7 @@
     "recharts": "^2.15.0"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2",
+    "concurrently": "^10.1.0",
     "electron": "^34.0.0",
     "electron-builder": "^25.1.8",
     "rimraf": "^6.0.1",
