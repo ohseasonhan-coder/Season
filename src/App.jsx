@@ -14,10 +14,8 @@ import {
   OB_KEY,
   OnboardingWizard,
   AuthBar,
-  DashboardTab,
   ToastProvider,
   PrivacyModal,
-  QuickAddModal,
   normalizeCurrency,
   buildCalculationAudit,
   Step2MddRiskPanel,
@@ -25,12 +23,10 @@ import {
 } from "./modules/index.js";
 import { pull as pullCloud, push as pushCloud, makeBaseStore } from "./cloudSync.js";
 import AutomationRunner from "./AutomationRunner.jsx";
-import AutomationSettings from "./AutomationSettings.jsx";
 import ReviewInbox from "./ReviewInbox.jsx";
 import ForecastCard from "./ForecastCard.jsx";
 import RecurringCard from "./RecurringCard.jsx";
 import CardBillCard from "./CardBillCard.jsx";
-import HouseholdSettings from "./HouseholdSettings.jsx";
 import { useHousehold } from "./useHousehold.js";
 import JoinBanner from "./JoinBanner.jsx";
 import { normalizeInviteCode } from "./household.js";
@@ -70,6 +66,12 @@ const SimulationTab = lazyWithReload(() => import("./tabs/SimulationTab.jsx").th
 const SettingsTab = lazyWithReload(() => import("./tabs/SettingsTab.jsx").then((m) => ({ default: m.SettingsTab })));
 const AccountsTab = lazyWithReload(() => import("./tabs/AccountsTab.jsx").then((m) => ({ default: m.AccountsTab })));
 const DataTab = lazyWithReload(() => import("./tabs/DataTab.jsx").then((m) => ({ default: m.DataTab })));
+// 홈의 '자세한 분석'과 빠른 입력 창은 누를 때만 불러옴 (첫 화면 용량 절감) — 앱이 한가할 때 미리 받아 둠
+const loadDashboardModule = () => import("./tabs/DashboardTab.jsx");
+const DashboardTab = lazyWithReload(() => loadDashboardModule().then((m) => ({ default: m.DashboardTab })));
+const QuickAddModal = lazyWithReload(() => import("./tabs/QuickAddModal.jsx"));
+const HouseholdSettings = lazyWithReload(() => import("./HouseholdSettings.jsx"));
+const AutomationSettings = lazyWithReload(() => import("./AutomationSettings.jsx"));
 const ProfessionalTab = lazyWithReload(() => import("./tabs/ProfessionalTab.jsx").then((m) => ({ default: m.ProfessionalTab })));
 const TabLoading = () => (
   <div style={{padding:"48px 0",textAlign:"center",color:"var(--text3)",fontSize:13}}>화면을 불러오는 중...</div>
@@ -233,6 +235,13 @@ export default function App() {
   const clearPendingJoin=()=>{setPendingJoin("");try{localStorage.removeItem("season-pending-join");}catch{}};
 
   useEffect(()=>{ saveData(data); },[data]);
+
+  // 첫 화면이 뜬 뒤 한가할 때 빠른 입력·분석 화면을 미리 받아 둠 → 버튼을 누르면 바로 열림
+  useEffect(()=>{
+    const idle=window.requestIdleCallback||((fn)=>setTimeout(fn,2500));
+    const id=idle(()=>{import("./tabs/QuickAddModal.jsx").catch(()=>{});loadDashboardModule().catch(()=>{});});
+    return()=>{try{(window.cancelIdleCallback||clearTimeout)(id);}catch{}};
+  },[]);
 
   // ── 시작 체크리스트: 버튼을 누르면 해당 화면으로 이동하고 그 칸까지 스크롤
   const setupStatus=useSetupStatus(session);
@@ -757,6 +766,7 @@ export default function App() {
             +
           </button>
           {showQuickAdd && (
+            <Suspense fallback={null}>
             <QuickAddModal
               key={quickAddType}
               initialType={quickAddType}
@@ -766,6 +776,7 @@ export default function App() {
               accountNamesOut={accountNamesOut}
               onClose={() => setShowQuickAdd(false)}
             />
+            </Suspense>
           )}
         </>
       )}

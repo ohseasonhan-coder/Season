@@ -257,7 +257,7 @@ function SimulationTab({ data, futureSim }) {
       <div className="g2">
         <div className="card">
           <h3>은퇴 전 적립 시뮬레이션</h3>
-          <div className="table-wrap" style={{maxHeight:420}}>
+          <div className="table-wrap" style={{maxHeight:420}} tabIndex={0} role="region" aria-label="연도별 표 (스크롤 가능)">
             <table>
               <thead>
                 <tr>
@@ -282,7 +282,7 @@ function SimulationTab({ data, futureSim }) {
 
         <div className="card">
           <h3>은퇴 후 인출 시뮬레이션</h3>
-          <div className="table-wrap" style={{maxHeight:420}}>
+          <div className="table-wrap" style={{maxHeight:420}} tabIndex={0} role="region" aria-label="연도별 표 (스크롤 가능)">
             <table>
               <thead><tr><th>나이</th><th className="td-right">생활비</th><th className="td-right">추가연금</th><th className="td-right">여행비</th><th className="td-right">인출액</th><th className="td-right">연말자산</th></tr></thead>
               <tbody>
@@ -304,7 +304,7 @@ function SimulationTab({ data, futureSim }) {
 
       <div className="card">
         <h3>연도별 시뮬레이션 결과</h3>
-        <div className="table-wrap" style={{maxHeight:420}}>
+        <div className="table-wrap" style={{maxHeight:420}} tabIndex={0} role="region" aria-label="연도별 표 (스크롤 가능)">
           <table>
             <thead>
               <tr>

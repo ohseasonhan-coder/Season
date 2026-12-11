@@ -1,0 +1,36 @@
+# 매일 서버 상태 점검 — 실패하면 GitHub가 저장소 주인에게 메일로 알려 줌 (비밀값 필요 없음)
+#   1) 앱 사이트가 열리는지  2) 서버 함수 두 개가 살아 있고 잘못된 요청을 거절하는지
+name: 서버 상태 점검
+
+on:
+  schedule:
+    - cron: "17 0 * * *"     # 매일 09:17 (한국)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://season-gilt.vercel.app
+      FUNCS: https://kdsoaeirypiihcatcqmg.supabase.co/functions/v1
+    steps:
+      - name: 앱 사이트 열림
+        run: |
+          code=$(curl -s -o page.html -w '%{http_code}' --retry 2 --max-time 20 "$SITE/")
+          echo "사이트 → $code"; [ "$code" = "200" ] || exit 1
+          grep -q '<div id="root">' page.html || { echo "앱 화면이 아님"; exit 1; }
+          echo "✅ 사이트 정상" >> "$GITHUB_STEP_SUMMARY"
+      - name: 문자 자동 기록 서버(sms-ingest)
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 2 --max-time 20 -X POST "$FUNCS/sms-ingest" -H 'Content-Type: application/json' -d '{"token":"health-check","text":"x"}')
+          echo "sms-ingest → $code (401이면 정상)"; [ "$code" = "401" ] || exit 1
+          echo "✅ sms-ingest 정상" >> "$GITHUB_STEP_SUMMARY"
+      - name: 알림 서버(daily-digest)
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 2 --max-time 20 -X POST "$FUNCS/daily-digest" -H 'Content-Type: application/json' -d '{"mode":"dry"}')
+          echo "daily-digest → $code (401이면 정상)"; [ "$code" = "401" ] || exit 1
+          echo "✅ daily-digest 정상" >> "$GITHUB_STEP_SUMMARY"

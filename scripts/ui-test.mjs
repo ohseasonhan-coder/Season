@@ -244,6 +244,11 @@ class FakeSupabase {
       this.members = [memberRow()];
       return json({ owner_id: O, owner_label: "승훈", perms: ADD_PERMS });
     }
+    if (path === "/rest/v1/rpc/list_my_backups") return json([{ day: "2026-12-10", tx_count: 2, bytes: 4096, created_at: "2026-12-09T19:07:00Z" }, { day: "2026-12-09", tx_count: 1, bytes: 2048, created_at: "2026-12-08T19:07:00Z" }]);
+    if (path === "/rest/v1/rpc/get_my_backup") {
+      const day = JSON.parse(body).p_day;
+      return json({ accounts: [{ id: "a1", name: "백업통장", type: "은행", active: true }], settings: {}, transactions: [{ id: "bk1", date: day, type: "지출", cat1: "식비", cat2: "외식", amount: 7777, outAccount: "백업통장", content: "백업거래" }], backupDay: day });
+    }
     if (path.startsWith("/rest/v1/rpc/")) return json(null);
     if (path === "/rest/v1/app_transactions") {
       const uidQ = url.searchParams.get("user_id") || "";
@@ -407,7 +412,29 @@ async function home() {
   await p2.ctx.close();
 }
 
-const SUITES = { home, recurring, cardBill, installments, notifyHour, householdOwner, householdMember, householdSummary, householdJoin };
+// ─────────────────────────────── 서버 자동 백업 (가짜 서버)
+async function serverBackups() {
+  const fake = new FakeSupabase({ uid: O });
+  const { ctx, pg, errs } = await openAs(fake, "owner@test", { seed: { accounts: [], transactions: [{ id: "now1", date: TODAY, type: "지출", cat1: "식비", amount: 1000, content: "지금거래" }], settings: {} } });
+  await goTab(pg, "설정", "백업·데이터"); await wait(pg, 800);
+  const card = pg.locator("#server-backups");
+  const txt = await card.innerText();
+  check("서버 백업: 날짜별 목록", txt.includes("12월 10일 (목)") && txt.includes("거래 2건"), txt.slice(0, 300));
+  const dl = pg.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+  await card.getByRole("button", { name: "12월 10일 (목) 백업 내려받기" }).click();
+  const file = await dl;
+  check("서버 백업: 파일 내려받기", file && file.suggestedFilename() === "season-server-backup-2026-12-10.json", file?.suggestedFilename());
+  const rb = card.getByRole("button", { name: "12월 9일 (수) 상태로 되돌리기" });
+  await rb.click({ timeout: 8000 }); await wait(pg, 400);
+  const ok = pg.getByRole("button", { name: "확인", exact: true });
+  await ok.last().click({ timeout: 8000 }); await wait(pg, 800);
+  const d = await stored(pg);
+  check("서버 백업: 되돌리면 그날 거래로 바뀜", d.transactions.length === 1 && d.transactions[0].id === "bk1" && d.restoredFromServerBackup === "2026-12-09", d.transactions.map((t) => t.id));
+  check("서버 백업: 화면 오류 없음", !errs.length, errs);
+  await ctx.close();
+}
+
+const SUITES = { home, recurring, cardBill, installments, notifyHour, householdOwner, householdMember, householdSummary, householdJoin, serverBackups };
 for (const [name, fn] of Object.entries(SUITES)) {
   if (ONLY.length && !ONLY.some((o) => name.toLowerCase().startsWith(o.toLowerCase()))) continue;
   const before = results.length;

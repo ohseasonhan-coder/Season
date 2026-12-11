@@ -143,7 +143,7 @@ function NotificationCard({ data, update, session }) {
           <Toggle disabled={!prefs.enabled} checked={prefs.monthly} onChange={(v) => setPref("monthly", v)} label="월말 결산" hint="매월 1일, 지난달 수입·지출·저축률" />
           <Toggle disabled={!prefs.enabled} checked={prefs.big} onChange={(v) => setPref("big", v)} label="큰 지출" hint="아래 금액 이상 지출이 기록되면" />
           <div style={{ paddingLeft: 22, margin: "2px 0 6px", display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-            <input type="number" min={10000} step={10000} disabled={!prefs.enabled || !prefs.big} value={prefs.bigAmount}
+            <input type="number" aria-label="큰 지출 알림 기준 금액" min={10000} step={10000} disabled={!prefs.enabled || !prefs.big} value={prefs.bigAmount}
               onChange={(e) => setPref("bigAmount", Math.max(0, Number(e.target.value) || 0))} style={{ width: 140 }} />원 이상
           </div>
           <Toggle disabled={!prefs.enabled} checked={prefs.forecast !== false} onChange={(v) => setPref("forecast", v)} label="월말 예상 초과" hint="이 속도면 이번 달 예산을 넘을 것 같을 때 (매월 10일 이후, 한 달에 한 번)" />

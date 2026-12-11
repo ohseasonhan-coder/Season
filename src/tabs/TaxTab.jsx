@@ -504,7 +504,7 @@ function TaxCalendarTimeline({ calendar, settings, onUpdateSettings }) {
         </div>
         <div className="tax-cal-nav">
           <button className="tax-cal-nav-btn" onClick={()=>moveMonth(-1)} title="이전 달">‹</button>
-          <input className="tax-cal-input" type="month" value={monthValue} onChange={e=>setMonthValue(e.target.value)} />
+          <input className="tax-cal-input" type="month" aria-label="달력 월 선택" value={monthValue} onChange={e=>setMonthValue(e.target.value)} />
           <button className="tax-cal-nav-btn" onClick={()=>moveMonth(1)} title="다음 달">›</button>
           <button className="btn btn-ghost btn-sm" onClick={()=>setMonthValue(initial)}>이번 달</button>
           <button className="btn btn-primary btn-sm" onClick={runUpdate} disabled={loading}>{loading ? "확인 중..." : "최신 세법 업데이트 확인"}</button>
@@ -550,7 +550,7 @@ function TaxCalendarTimeline({ calendar, settings, onUpdateSettings }) {
         {(() => {
           const TONE_BG     = { amber:"rgba(240,180,41,.2)", green:"rgba(52,213,138,.18)", info:"rgba(108,125,255,.15)", accent:"rgba(108,125,255,.2)", red:"rgba(255,92,114,.17)" };
           const TONE_BORDER = { amber:"#f0b429", green:"#34d58a", info:"#7c8fff", accent:"#6c7dff", red:"#ff5c72" };
-          const TONE_TEXT   = { amber:"#f0b429", green:"#34d58a", info:"#7c8fff", accent:"#6c7dff", red:"#ff5c72" };
+          const TONE_TEXT   = { amber:"var(--amber)", green:"var(--green)", info:"var(--accent)", accent:"var(--accent)", red:"var(--red)" };   // 테마별 대비 확보
 
           const firstDow = new Date(y, m - 1, 1).getDay();
           const daysInMonth = new Date(y, m, 0).getDate();

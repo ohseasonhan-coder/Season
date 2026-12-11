@@ -1,6 +1,7 @@
 // 매 정시(pg_cron '0 * * * *') 실행되는 서버 작업 — 사용자가 고른 알림 시각(기본 21시, 한국 시간)이 된 사람만 처리
 //   1) 고정거래 자동 생성 (앱을 안 열어도 생성)
 //   2) 알림 판단 → 사용자별 하루 1개 휴대폰 알림 발송
+//   3) 오전 9시: 운영자(admin_user_ids)에게 최근 24시간 앱 오류·예약 작업 실패·백업 누락이 있을 때만 알림
 // 호출 방식
 //   - 예약 실행(pg_cron): 헤더 x-cron-secret, body {mode:"run"} / {mode:"dry"}(발송·저장 없이 점검) / {mode:"init"}(VAPID 키 준비)
 //     점검용 옵션: hour(그 시각 사용자로 계산), all:true(시각과 상관없이 모든 사용자)
@@ -13,6 +14,21 @@ import { generateVapidKeys, sendWebPush } from "./lib/webpush.js";
 const VAPID_SUBJECT = "mailto:season-cfo@users.noreply.github.com";
 const PAGE = 1000;
 const LOG_KEEP_DAYS = 120;
+export const OPS_HOUR = 9;
+
+// 운영 점검 결과 → 알림 문구 (문제가 없으면 null)
+export function composeOpsNotification(r) {
+  if (!r) return null;
+  const parts = [];
+  if (r.errors > 0) {
+    const top = (r.top || [])[0];
+    parts.push(`앱 오류 ${r.errors}건${top ? ` (가장 많음: ${String(top.message).slice(0, 40)} ×${top.count})` : ""}`);
+  }
+  if (r.cronFailures > 0) parts.push(`예약 작업 실패 ${r.cronFailures}건`);
+  if (r.expectBackup && !(r.backupsToday > 0)) parts.push("오늘 새벽 자동 백업이 만들어지지 않았어요");
+  if (!parts.length) return null;
+  return { title: "⚙️ Season 운영 점검", body: parts.join(" · "), url: "/", tag: "season-ops" };
+}
 
 // 앱(브라우저)에서 '테스트 알림'을 부를 수 있도록 CORS 허용 — 예약 실행은 비밀값으로 따로 보호
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -67,9 +83,46 @@ export function createHandler({ supabase, nowKst, fetchImpl = fetch }) {
     return r;
   }
 
-  async function run({ dry, hour, all }) {
+  async function opsCheck({ dry, curHour, now, profileCount }) {
+    if (curHour !== OPS_HOUR) return null;
+    const { data: rep, error } = await supabase.rpc("ops_daily_report");
+    if (error || !rep) return { error: "ops_daily_report 실패" };
+    const report = { ...rep, expectBackup: profileCount > 0 };
+    const message = composeOpsNotification(report);
+    const out = { errors: report.errors || 0, cronFailures: report.cronFailures || 0, backupsToday: report.backupsToday || 0, notified: 0 };
+    if (!message || dry) return out;
+    const admins = (report.adminIds || []).filter(Boolean);
+    if (!admins.length) return out;
+    const key = `ops:${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const vapid = await ensureVapid();
+    for (const uid of admins) {
+      const { data: done } = await supabase.from("notification_log").select("key").eq("user_id", uid).eq("key", key);
+      if (done?.length) continue;
+      const { data: subs } = await supabase.from("push_subscriptions").select("endpoint,user_id,p256dh,auth,fail_count").eq("user_id", uid);
+      if (!subs?.length) continue;
+      const r = await sendToSubscriptions(subs, message, vapid);
+      if (r.sent > 0) {
+        out.notified++;
+        await supabase.from("notification_log").upsert([{ user_id: uid, key }], { onConflict: "user_id,key", ignoreDuplicates: true });
+      }
+    }
+    return out;
+  }
+
+  async function run(opts) {
     const now = nowKst();
-    const curHour = Number.isInteger(hour) ? hour : now.getHours();   // nowKst()는 한국 시각을 담은 Date
+    const curHour = Number.isInteger(opts.hour) ? opts.hour : now.getHours();
+    const summary = await runUsers({ ...opts, now, curHour });
+    try {
+      const ops = await opsCheck({ dry: opts.dry, curHour, now, profileCount: summary.users });
+      if (ops) summary.ops = ops;
+    } catch (e) {
+      summary.ops = { error: String(e?.message || e) };
+    }
+    return summary;
+  }
+
+  async function runUsers({ dry, all, now, curHour }) {
     const allProfiles = await allRows(() => supabase.from("asset_app_profiles").select("user_id,data,updated_at").order("user_id"));
     const profiles = all ? allProfiles : allProfiles.filter((p) => notifyHour(p.data?.settings) === curHour);
     if (!profiles.length) return { hour: curHour, users: allProfiles.length, due: 0, fixedAdded: 0, fixedSkippedLegacy: 0, notified: 0, alerts: 0, sent: 0, failed: 0, removed: 0, errors: 0 };

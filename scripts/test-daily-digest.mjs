@@ -16,9 +16,10 @@ function device() {
   const ecdh = crypto.createECDH("prime256v1"); ecdh.generateKeys(); const auth = crypto.randomBytes(16);
   return { ecdh, auth, endpoint: "https://web.push.apple.com/" + crypto.randomBytes(6).toString("hex") };
 }
-function setup({ legacy = false, withSub = true, pushStatus = 201 } = {}) {
+function setup({ legacy = false, withSub = true, pushStatus = 201, ops = null } = {}) {
   const dev = device();
   const secrets = { cron_secret: SECRET };
+  const opsCalls = { n: 0 };
   const profileData = {
     version: 10, accounts: [{ name: "급여통장", active: true }],
     budgets: [{ cat1: "식비", budget: 500000 }],
@@ -35,6 +36,7 @@ function setup({ legacy = false, withSub = true, pushStatus = 201 } = {}) {
     rpc: {
       get_app_secret: ({ p_name }) => secrets[p_name] || null,
       set_app_secret_if_absent: ({ p_name, p_value }) => (secrets[p_name] ||= p_value),
+      ops_daily_report: () => { opsCalls.n++; return ops; },
     },
     users: { "user-jwt": U1 },
   });
@@ -43,7 +45,7 @@ function setup({ legacy = false, withSub = true, pushStatus = 201 } = {}) {
   const handler = createHandler({ supabase: db, nowKst: NOW, fetchImpl });
   const call = (body, headers = { "x-cron-secret": SECRET }) => handler(new Request("http://x/", { method: "POST", headers, body: JSON.stringify(body) }));
   const decrypt = (p) => JSON.parse(ece.decrypt(p.body, { version: "aes128gcm", privateKey: dev.ecdh, authSecret: dev.auth }).toString());
-  return { db, dev, secrets, pushes, call, decrypt };
+  return { db, dev, secrets, pushes, call, decrypt, opsCalls };
 }
 
 let failed = 0;
@@ -147,6 +149,35 @@ await t("앱의 '테스트 알림': 로그인 사용자 기기로 발송, 비로
   ok((await s.call({ mode: "test" }, { authorization: "Bearer bad" })).status === 401, "비로그인");
   const s2 = setup({ withSub: false });
   ok((await s2.call({ mode: "test" }, { authorization: "Bearer user-jwt" })).status === 404, "구독 없음");
+});
+
+const OPS_BAD = { errors: 3, top: [{ message: "TypeError: x is undefined", count: 2 }], cronFailures: 1, backupsToday: 1, adminIds: [U1] };
+await t("운영 점검: 오전 9시에 문제가 있으면 운영자에게 1번만 알림", async () => {
+  const s = setup({ ops: OPS_BAD });
+  const r = await (await s.call({ mode: "run", hour: 9 })).json();
+  ok(r.ops?.notified === 1 && s.pushes.length === 1, JSON.stringify(r));
+  const m = s.decrypt(s.pushes[0]);
+  ok(m.title.includes("운영 점검") && m.body.includes("앱 오류 3건") && m.body.includes("예약 작업 실패 1건"), m.body);
+  const again = await (await s.call({ mode: "run", hour: 9 })).json();
+  ok(again.ops?.notified === 0 && s.pushes.length === 1, "같은 날 중복 발송");
+});
+await t("운영 점검: 문제 없으면 알림 없음, 백업이 빠지면 알림", async () => {
+  const s = setup({ ops: { errors: 0, top: [], cronFailures: 0, backupsToday: 1, adminIds: [U1] } });
+  const r = await (await s.call({ mode: "run", hour: 9 })).json();
+  ok(r.ops && r.ops.notified === 0 && s.pushes.length === 0, JSON.stringify(r));
+  const s2 = setup({ ops: { errors: 0, top: [], cronFailures: 0, backupsToday: 0, adminIds: [U1] } });
+  await s2.call({ mode: "run", hour: 9 });
+  ok(s2.pushes.length === 1 && s2.decrypt(s2.pushes[0]).body.includes("자동 백업"), "백업 누락 알림");
+});
+await t("운영 점검: 9시가 아니면 확인 안 함, 점검 모드(dry)는 발송 안 함, 운영자 없으면 발송 안 함", async () => {
+  const s = setup({ ops: OPS_BAD });
+  const r = await (await s.call({ mode: "run" })).json();
+  ok(!r.ops && s.opsCalls.n === 0, "21시에 확인함");
+  const d = await (await s.call({ mode: "dry", hour: 9 })).json();
+  ok(d.ops?.errors === 3 && s.pushes.filter((p) => s.decrypt(p).tag === "season-ops").length === 0, "dry 발송");
+  const s3 = setup({ ops: { ...OPS_BAD, adminIds: [] } });
+  const r3 = await (await s3.call({ mode: "run", hour: 9 })).json();
+  ok(r3.ops?.notified === 0 && s3.pushes.length === 0, "운영자 없음");
 });
 
 if (failed) { console.log(`\n❌ ${failed}건 실패`); process.exit(1); }

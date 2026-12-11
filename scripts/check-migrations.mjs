@@ -14,6 +14,7 @@ export const APPLIED = [
   "20261209024804", // push_and_sms_automation
   "20261209030000", // daily_cron
   "20261210054632", // household_sharing
+  "20261210083000", // ops_monitoring_backups
 ];
 
 const errors = [];

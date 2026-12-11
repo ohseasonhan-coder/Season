@@ -20,6 +20,7 @@ import {
   useToast,
 } from "../seasonCore.jsx";
 import { PrivacyModal } from "../PrivacyModal.jsx";
+import ServerBackups from "../ServerBackups.jsx";
 
 function estimateJSONSizeBytes(value) {
   try {
@@ -381,6 +382,7 @@ function DataTab({ data, update, validations, calculationAudit }) {
       <div style={{display:"flex",justifyContent:"flex-end",marginBottom:4}}>
         <button className="btn btn-sm btn-ghost" onClick={()=>setShowPrivacyLocal(true)}>📋 개인정보처리방침</button>
       </div>
+      <ServerBackups update={update} confirm={showConfirm}/>
       <div className="card backup-hero-card">
         <div className="row-between" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
           <div>
@@ -521,7 +523,7 @@ function DataTab({ data, update, validations, calculationAudit }) {
               <tbody>
                 {backupList.map((b) => (
                   <tr key={b.key}>
-                    <td><input type="radio" name="backupKey" checked={selectedBackupKey===b.key} onChange={()=>setSelectedBackupKey(b.key)}/></td>
+                    <td><input type="radio" name="backupKey" aria-label={`${b.key} 백업 선택`} checked={selectedBackupKey===b.key} onChange={()=>setSelectedBackupKey(b.key)}/></td>
                     <td className="td-name">{b.createdAt ? new Date(b.createdAt.split(":manual")[0].split(":before")[0]).toLocaleString() : "-"}</td>
                     <td>{b.valid ? <span className="badge badge-green">정상</span> : <span className="badge badge-red">손상</span>}</td>
                     <td className="td-right td-mono">{formatBytes(b.sizeBytes)}</td>

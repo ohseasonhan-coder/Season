@@ -831,15 +831,15 @@ function TransactionsTab({ data, update, accountNamesIn, accountNamesOut }) {
             <input style={{...inpS,paddingLeft:34}} placeholder="내용·메모·카테고리·금액 검색..." value={search} onChange={e=>setSearch(e.target.value)} autoComplete="off"/>
             {search&&<button onClick={()=>setSearch("")} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:"var(--text3)",fontSize:14,lineHeight:1}}>✕</button>}
           </div>
-          <input type="month" style={inpS} value={filterMonth} onChange={e=>setFilterMonth(e.target.value)}/>
+          <input type="month" aria-label="조회 월" style={inpS} value={filterMonth} onChange={e=>setFilterMonth(e.target.value)}/>
         </div>
 
         {/* 구분 + 대분류 + 금액 범위 */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr auto",gap:8,marginBottom:14,alignItems:"center"}}>
-          <select style={inpS} value={filterType} onChange={e=>{setFilterType(e.target.value);setFilterCat1("");}}>
+          <select aria-label="거래 종류로 거르기" style={inpS} value={filterType} onChange={e=>{setFilterType(e.target.value);setFilterCat1("");}}>
             <option value="">전체 구분</option><option>수입</option><option>지출</option><option>자산이동</option>
           </select>
-          <select style={inpS} value={filterCat1} onChange={e=>setFilterCat1(e.target.value)}>
+          <select aria-label="대분류로 거르기" style={inpS} value={filterCat1} onChange={e=>setFilterCat1(e.target.value)}>
             <option value="">전체 대분류</option>{filterCat1Opts.map(x=><option key={x}>{x}</option>)}
           </select>
           <div style={{position:"relative"}}>

@@ -292,7 +292,7 @@ function MonthlyReportTab({ data, monthlySeries, budgetAnalysis, financialAnalys
           <p>거래내역을 기준으로 수입·지출·예산·투자·절세 행동을 월별로 자동 요약합니다.</p>
         </div>
         <div className="row">
-          <select value={month} onChange={e=>setMonth(e.target.value)}>
+          <select aria-label="리포트 월" value={month} onChange={e=>setMonth(e.target.value)}>
             {(months.length?months:[thisMonthISO()]).map(m=><option key={m} value={m}>{m}</option>)}
           </select>
           <button className="btn btn-sm btn-ghost" onClick={copyReport}>요약 복사</button>
@@ -428,7 +428,7 @@ function MonthlyReportTab({ data, monthlySeries, budgetAnalysis, financialAnalys
 
         <div className="card">
           <h3>보고서 원문</h3>
-          <textarea readOnly value={report.summaryText} style={{width:"100%",minHeight:300,padding:14,borderRadius:12,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text2)",fontSize:12,lineHeight:1.6}}/>
+          <textarea readOnly aria-label="리포트 요약 문장" value={report.summaryText} style={{width:"100%",minHeight:300,padding:14,borderRadius:12,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text2)",fontSize:12,lineHeight:1.6}}/>
         </div>
       </div>
     </div>

@@ -753,7 +753,7 @@ function OnboardingWizard({ onComplete }) {
 
 function GoalGauge({ value, target, title }) {
   const score = Math.min((Math.max(n(value), 0) / Math.max(n(target), 1)) * 100, 100);
-  const color = score >= 70 ? "#34d58a" : score >= 50 ? "#6c7dff" : score >= 35 ? "#f0b429" : "#ff5c72";
+  const color = score >= 70 ? "var(--green)" : score >= 50 ? "var(--accent)" : score >= 35 ? "var(--amber)" : "var(--red)";
   return (
     <div className="goal-gauge-compact">
       <div className="row-between" style={{marginBottom:8}}>
@@ -816,7 +816,7 @@ function NaturalInsightCard({ icon, title, message, tone = "accent", actions = [
         {title && (
           <div style={{
             fontSize: 11, fontWeight: 700, letterSpacing: ".06em",
-            textTransform: "uppercase", color, marginBottom: 5, opacity: .8,
+            textTransform: "uppercase", color, marginBottom: 5,
           }}>{title}</div>
         )}
         <div style={{
