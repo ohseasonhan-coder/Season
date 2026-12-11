@@ -12,6 +12,10 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    # 큰 버전 변경(vite 5→8, recharts 2→3 등)은 화면이 바뀔 수 있어 자동 PR을 만들지 않음 — 필요할 때 직접 진행
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "의존성"
   - package-ecosystem: github-actions
